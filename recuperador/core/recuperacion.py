@@ -132,6 +132,8 @@ def recuperar(imagen: Path, carpeta_salida: Path, progreso: ProgresoCb = sin_pro
       "omitidos_por_tipo", "en_zonas_ilegibles", "vistas_previas": vistas previas
       rescatadas de fotos dañadas, "cabeceras_arregladas": fotos cuyo inicio dañado
       se rehizo solo, con sus piezas o con la cabecera de otra foto de la tarjeta,
+      "reunidas_por_contenido": fotos JPEG en trozos separados que se reunieron por su
+      contenido, sin el indice de la tarjeta (ver reensamblar_jpeg),
       "perdidos_en_zonas_ilegibles": archivos que el indice de la tarjeta nombra pero
       cuyo comienzo cayo en una zona ilegible; salen como FALLO, sin archivo, con
       `origen` = "cluster N/<nombre original>").
@@ -154,7 +156,8 @@ def recuperar(imagen: Path, carpeta_salida: Path, progreso: ProgresoCb = sin_pro
     if informe is None:
         informe = {}
     informe.update(omitidos=0, omitidos_por_tipo={}, en_zonas_ilegibles=0,
-                   vistas_previas=0, cabeceras_arregladas=0, perdidos_en_zonas_ilegibles=0)
+                   vistas_previas=0, cabeceras_arregladas=0, perdidos_en_zonas_ilegibles=0,
+                   reunidas_por_contenido=0)
     if imagen.stat().st_size == 0:
         return []
     if sectores_malos is None:
@@ -316,6 +319,10 @@ def _recuperar(m, carpeta: Path, progreso: ProgresoCb, cancel: Cancelador,
     # Fotos JPEG con el inicio dañado: se dejan para el final, cuando ya se conocen
     # todas las fotos sanas de la tarjeta que pueden prestarles la cabecera.
     pendientes: list[tuple[list, _Hallazgo, int, ResultadoArchivo, list]] = []
+    # Fotos JPEG con marcas de reinicio que no salieron bien: al final se prueba a reunir
+    # sus trozos por el contenido (reensamblar_jpeg), con todo lo ya recuperado apartado.
+    por_reunir: list[tuple[list, _Hallazgo, int, ResultadoArchivo, list, object]] = []
+    ocupa: dict[int, list] = {}          # id(zona) -> tramos de la tarjeta de archivos OK
 
     def entregar(r: ResultadoArchivo) -> None:
         if _MARCA_ILEGIBLE in r.detalle:
@@ -340,12 +347,17 @@ def _recuperar(m, carpeta: Path, progreso: ProgresoCb, cancel: Cancelador,
             aviso(0)
             extras: list[ResultadoArchivo] = []
             r = _procesar(m, h, tam, indices.get(id(h.zona)), carpeta, cancel, usados, aviso, efimero,
-                          malos, extras)
+                          malos, extras, ocupa.setdefault(id(h.zona), []))
             if r is not None:
                 informe["vistas_previas"] += len(extras)
                 if h.tipo == "JPG" and r.estado == OK:
                     donantes.anotar(m, h.offset, r.tam)
-                if h.tipo == "JPG" and r.estado != OK and _inicio_danado(m, h, tam, r):
+                cab = _cabecera_reunible(m, h) if h.tipo == "JPG" and r.estado != OK else None
+                if cab is not None:
+                    bloque = []
+                    bloques.append(bloque)
+                    por_reunir.append((bloque, h, tam, r, extras, cab))
+                elif h.tipo == "JPG" and r.estado != OK and _inicio_danado(m, h, tam, r):
                     bloque: list[ResultadoArchivo] = []
                     bloques.append(bloque)
                     pendientes.append((bloque, h, tam, r, extras))
@@ -355,6 +367,20 @@ def _recuperar(m, carpeta: Path, progreso: ProgresoCb, cancel: Cancelador,
                     for x in (r, *extras):
                         entregar(x)
             hechos += max(1, tam)
+
+        if por_reunir:
+            _reunir(m, hallados, por_reunir, ocupa, indices, carpeta, usados, efimero, malos,
+                    cancel, progreso, informe)
+            for bloque, h, tam, r, extras, _cab in por_reunir:
+                if bloque:
+                    for x in bloque:
+                        entregar(x)
+                elif _inicio_danado(m, h, tam, r):
+                    pendientes.append((bloque, h, tam, r, extras))
+                else:
+                    bloque.extend([r, *extras])
+                    for x in bloque:
+                        entregar(x)
 
         for k, (bloque, h, tam, r, extras) in enumerate(pendientes, 1):
             cancel.comprobar()
@@ -383,7 +409,7 @@ def _recuperar(m, carpeta: Path, progreso: ProgresoCb, cancel: Cancelador,
                     entregar(r)
     except BaseException:
         # que la interfaz sepa tambien de lo que estaba en espera (cancelacion, disco lleno)
-        for bloque, _h, _tam, r, extras in pendientes:
+        for bloque, _h, _tam, r, extras in [*pendientes, *(x[:5] for x in por_reunir)]:
             if not bloque:
                 bloque.extend([r, *extras])
                 try:
@@ -850,6 +876,120 @@ def _guardar_vista(carpeta: Path, nombre: str, vista, h: _Hallazgo, usados: set[
         "Es más pequeña que la foto original, pero se ve entera.", len(datos))
 
 
+# --------------------------------------------------------------------------
+# Fotos en trozos sin indice: reunirlas por su contenido
+# --------------------------------------------------------------------------
+
+def _cabecera_reunible(m, h: _Hallazgo):
+    """Cabecera leida (reensamblar_jpeg.Cabecera) si la foto se puede intentar reunir por
+    su contenido: JPEG secuencial con marcas de reinicio, en un volumen con clusters."""
+    if h.zona.vol is None:
+        return None
+    from . import reensamblar_jpeg as rj
+    try:
+        cab = rj.leer_cabecera(m[h.offset: min(h.offset + (1 << 20), h.zona.fin)])
+    except (rj.Invalido, IndexError, ValueError):
+        return None
+    return cab if cab.reinicio > 0 else None
+
+
+def _huecos(vol: Volumen, apartados: list[tuple[int, int]]):
+    """Clusters del volumen que no estan en ningun tramo `apartados` [c0, c1]."""
+    k = 2
+    for c0, c1 in sorted(apartados):
+        while k < min(c0, vol.fin):
+            yield k
+            k += 1
+        k = max(k, c1 + 1)
+    while k < vol.fin:
+        yield k
+        k += 1
+
+
+def _reunir(m, hallados: list[_Hallazgo], por_reunir: list, ocupa: dict, indices: dict,
+            carpeta: Path, usados: set[str], efimero: bool, malos: "_Malos",
+            cancel: Cancelador, progreso: ProgresoCb, informe: dict) -> None:
+    """Reune por su contenido las fotos de `por_reunir` que se pueda. A las que salen OK se
+    les pone su resultado nuevo en su bloque (y se borra lo que se habia guardado de ellas);
+    las demas quedan con el bloque vacio, como estaban."""
+    from . import reensamblar_jpeg as rj
+    por_zona: dict[int, list] = {}
+    for item in por_reunir:
+        por_zona.setdefault(id(item[1].zona), []).append(item)
+    for lista in por_zona.values():
+        z = lista[0][1].zona
+        vol = z.vol
+        cs = vol.tam_cluster
+        total = len(m)
+        fotos = []
+        for k, (_b, h, _t, _r, _e, cab) in enumerate(lista):
+            n = -(-(cab.inicio_datos + 1) // cs)
+            fotos.append(rj.Foto(k, cab, bytes(m[h.offset: h.offset + n * cs]),
+                                 list(range(h.numero, h.numero + n))))
+        apartados = [(h.numero, h.numero) for h in hallados if h.zona is z]
+        apartados += [(f.clusters[0], f.clusters[-1]) for f in fotos]
+        apartados += [(vol.cluster_de(o), vol.cluster_de(o + max(1, n) - 1))
+                      for o, n in ocupa.get(id(z), [])]
+
+        def leer(k: int, _vol=vol, _cs=cs, _total=total) -> bytes:
+            if not 2 <= k < _vol.fin:
+                return b""
+            o = _vol.offset(k)
+            return bytes(m[o: min(o + _cs, _total)])
+
+        def vistazo(k: int, _vol=vol, _total=total) -> bytes:
+            o = _vol.offset(k)
+            return bytes(m[o: min(o + 512, _total)])
+
+        def recorrer(_vol=vol, _apartados=apartados):
+            for i, k in enumerate(_huecos(_vol, _apartados)):
+                if i & 0x3FFF == 0:
+                    progreso(_FRACCION_GUARDADO, "Buscando trozos de fotos separadas… "
+                             f"{int(100 * (k - 2) / max(1, _vol.fin - 2))}%")
+                yield k
+
+        r = rj.Reensamblador(leer, cs, cancel=cancel.comprobar,
+                             progreso=lambda msg: progreso(_FRACCION_GUARDADO,
+                                                           f"Reuniendo fotos separadas en trozos… {msg}"))
+        if not r.indexar(recorrer(), vistazo):
+            continue
+        for res in r.reensamblar(fotos):
+            cancel.comprobar()
+            bloque, h, _tam, r0, extras, _cab = lista[res.clave]
+            vista = VistaCadena(m, vol, res.clusters)
+            ruta = ruta_unica(carpeta, f"~rec_{h.numero:08d}.JPG")
+            escrito = _escribir(vista, 0, res.tam, ruta, cancel)
+            try:
+                estado, detalle, fecha = _validar("JPG", ruta, escrito == res.tam, cancel)
+            except BaseException:
+                _borrar(ruta)
+                raise
+            if estado != OK or (malos and _tramos_malos(malos, vista, 0, escrito)):
+                _borrar(ruta)
+                continue
+            # lo de antes (la foto a medias y su vista previa) ya sobra
+            for x in (r0, *extras):
+                if x.salida is not None and x.salida != ruta:
+                    _borrar(x.salida)
+            informe["vistas_previas"] -= len(extras)
+            nombre = r0.salida.name if r0.salida is not None else _elegir_nombre(
+                h, escrito, True, indices.get(id(z)), fecha, usados)
+            destino = ruta_unica(carpeta, nombre)
+            try:
+                ruta.rename(destino)
+            except OSError:
+                destino = ruta
+            if efimero:
+                _borrar(destino)
+            if res.uniones:
+                detalle += (f" Estaba en {res.uniones + 1} trozos separados y se reunieron por su "
+                            "contenido, sin el índice de la tarjeta.")
+            else:
+                detalle += " Se completó siguiendo su contenido, sin el índice de la tarjeta."
+            bloque.append(ResultadoArchivo(h.origen, destino, "JPG", OK, detalle, escrito))
+            informe["reunidas_por_contenido"] += 1
+
+
 def _inicio_danado(m, h: _Hallazgo, tam: int, r: ResultadoArchivo) -> bool:
     """¿Es una foto JPEG a la que le falla el inicio (la cabecera) y no los datos?"""
     if tam > _TOPE_ARREGLO:
@@ -936,9 +1076,12 @@ def _arreglar_inicio(m, h: _Hallazgo, tam: int, r: ResultadoArchivo, extras: lis
 def _procesar(m, h: _Hallazgo, tam: int, indice: Optional[_Indice], carpeta: Path,
               cancel: Cancelador, usados: set[str], aviso, efimero: bool,
               malos: Optional["_Malos"] = None,
-              extras: Optional[list] = None) -> Optional[ResultadoArchivo]:
+              extras: Optional[list] = None,
+              ocupa: Optional[list] = None) -> Optional[ResultadoArchivo]:
     """Guarda y comprueba un hallazgo. Si se pasa `extras`, ahi se añaden los resultados
-    de los archivos de ayuda (la vista previa rescatada de una foto que no salio bien)."""
+    de los archivos de ayuda (la vista previa rescatada de una foto que no salio bien).
+    Si se pasa `ocupa` y el archivo sale OK, ahi se añaden los tramos (offset, bytes) de
+    la tarjeta que ocupa: ya no pueden ser de otra foto."""
     if tam < 16:
         return None
     mejor = None      # (ruta, tam, estado, detalle, fecha, fiable, via_cadena)
@@ -976,6 +1119,7 @@ def _procesar(m, h: _Hallazgo, tam: int, indice: Optional[_Indice], carpeta: Pat
                 if mejor is not None:
                     _borrar(mejor[0])
                 mejor = (ruta, escrito, estado, detalle, fecha, fiable, via_cadena)
+                elegido = (fuente, ini, escrito)
             else:
                 _borrar(ruta)
             if mejor[2] == OK:
@@ -988,6 +1132,9 @@ def _procesar(m, h: _Hallazgo, tam: int, indice: Optional[_Indice], carpeta: Pat
         raise
 
     ruta, escrito, estado, detalle, fecha, fiable, via_cadena = mejor
+    if ocupa is not None and estado == OK:
+        fuente, ini, n = elegido
+        ocupa.extend(fuente.rangos() if isinstance(fuente, VistaCadena) else [(ini, n)])
     if via_cadena:
         detalle += " Estaba en trozos separados y se reunieron con el índice de la tarjeta."
     # Foto que no salio bien: se busca dentro la vista previa mas grande que si se vea

@@ -218,6 +218,7 @@ def _marca_valida(m: int) -> bool:
 
 
 CABECERA_DANADA = "cabecera dañada"       # Medida.detalle de un JPEG hallado por _jpeg_cabecera_rota
+_RE_INICIO_JPEG = re.compile(rb"\xff\xd8\xff")
 _RE_SOS_NORMAL = re.compile(rb"\xff\xda\x00[\x08\x0c][\x01\x03]")
 _VENTANA_SOS = 1 << 18          # una cabecera (con EXIF y miniatura) no pasa de aqui
 _MIN_DATOS_JPEG = 2048          # menos datos comprimidos que esto no es una foto
@@ -256,6 +257,29 @@ def _otra_foto_detras(blk: bytes) -> Optional[int]:
         if sig + 1 < len(blk) and blk[sig] != 0xFF:
             continue
         return q
+    return None
+
+
+def _otra_foto_dentro(d, ini: int, desde: int, hasta: int) -> Optional[int]:
+    """Posicion donde empieza otro JPEG (en limite de sector respecto a `ini`) entre los
+    datos comprimidos `desde`..`hasta`, o None. Dentro de datos comprimidos nunca hay un
+    FF D8: si aparece al principio de un sector, con un segmento valido detras, es otro
+    archivo."""
+    pos = desde
+    while pos < hasta:
+        blk = bytes(d[pos: min(pos + _BLOQUE, hasta) + 8])
+        for m in _RE_INICIO_JPEG.finditer(blk):
+            q = pos + m.start()
+            if q >= hasta:
+                break
+            if (q - ini) % 512:
+                continue
+            c = blk[m.start() + 3]
+            largo = (blk[m.start() + 4] << 8) | blk[m.start() + 5] if m.start() + 6 <= len(blk) else 0
+            if c in (0xD8, 0xD9, 0xDA) or not _marca_valida(c) or largo < 2:
+                continue
+            return q
+        pos += _BLOQUE
     return None
 
 
@@ -309,6 +333,7 @@ def tam_jpeg(d, ini: int, lim: int) -> Optional[Medida]:
         return None
     pos = ini + 2
     visto_sos = False
+    datos_desde = None              # donde empiezan los datos comprimidos del primer escaneo
     mpf = None
     while True:
         cab = d[pos: min(pos + 4, lim)]
@@ -343,6 +368,8 @@ def tam_jpeg(d, ini: int, lim: int) -> Optional[Medida]:
             return Medida(lim - ini, False, "cortado")
         if m == 0xDA:
             visto_sos = True
+            if datos_desde is None:
+                datos_desde = pos
             sig = _fin_entropia(d, pos, lim)
             if sig is None:
                 return Medida(lim - ini, False, "cortado")
@@ -350,6 +377,11 @@ def tam_jpeg(d, ini: int, lim: int) -> Optional[Medida]:
     if not visto_sos:
         return None
     tam = pos - ini
+    otra = _otra_foto_dentro(d, ini, datos_desde, pos)
+    if otra is not None:
+        # el recorrido paso por encima del inicio de OTRA foto (esta seguia en otro sitio y
+        # lo de detras se leyo como si fuera suyo): no se puede fiar ni saltar ese tramo
+        return Medida(otra - ini, False, "estructura rota")
     if mpf is not None:
         total = _extension_mpf(d, mpf[0], mpf[1], lim)
         if total is not None:

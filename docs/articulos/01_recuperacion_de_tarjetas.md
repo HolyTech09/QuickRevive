@@ -62,7 +62,7 @@ pertinentes aquí son estos:
 | foremost ([github.com/korczis/foremost](https://github.com/korczis/foremost)) | Cabecera/pie y extractores por formato | Usamos extractores por formato, no pies fijos. |
 | Scalpel ([github.com/sleuthkit/scalpel](https://github.com/sleuthkit/scalpel)) | Cabecera/pie rápido, multihilo | No hay paralelismo: la búsqueda va en un solo hilo sobre `mmap`. |
 | jpeg-fragments ([github.com/parsingdata/jpeg-fragments](https://github.com/parsingdata/jpeg-fragments)); van der Meer et al., DFRWS EU 2024 | Punto de fragmentación JPEG exacto por errores Huffman | No está implementado; es trabajo futuro (§9). |
-| Pal y Memon / Garfinkel | Reensamblado como $k$ caminos disjuntos; *bifragment gap carving* | No está implementado; se plantea en §9 y en el artículo 7. |
+| Pal y Memon / Garfinkel | Reensamblado como $k$ caminos disjuntos; *bifragment gap carving* | Implementada la voraz *Parallel Unique Path* para JPEG con RST (`reensamblar_jpeg`, artículo 7, §4.2); el modelo exacto queda en `experimentos/`. |
 | dvrescue ([github.com/mipops/dvrescue](https://github.com/mipops/dvrescue)) | Fusiona varias lecturas cuadro a cuadro | Tampoco hay fusión de lecturas: es trabajo futuro. |
 
 ## 4. Método
@@ -312,6 +312,7 @@ inyectado (`tests/test_imagen_fases.py:DiscoSimulado`) que tiene sectores malos,
 |---|---|---|---|
 | `tests/test_imagen_fases.py` | 32 ✔ | 14,2 s | P1: copia idéntica, 4 fases en orden, salto exponencial, zona lenta, reintentos, formato de mapa, guardado atómico, mapa de ddrescue, desconexión y reanudación, `CancelIoEx` real |
 | `tests/test_recuperacion.py` | 44 ✔ | 102 s | P2–P5: firmas, tamaños, FAT12/16/32, ciclos, fragmentado, JPEG falso en AVI, sin sistema de archivos, no sobrescribir, cancelación, regresión con la tarjeta real |
+| `tests/test_reensamblar_jpeg.py` | 7 ✔ | 3,7 s | P3: fotos en trozos en una tarjeta formateada (sin FAT ni directorio) reunidas por su contenido, con EXIF, con intervalos menores que una fila; sin RST no se inventa nada; la medida no se salta la cabecera de otra foto |
 | `tests/test_exfat.py` | 45 ✔ | 0,8 s | P2: geometría y suma de exFAT, mapa de bits, `NoFatChain`, nombres largos, borrados, fusión FAT1/FAT2, `enlace_sospechoso`, geometría de la tarjeta real |
 | `tests/test_rescate_fotos.py` | 23 ✔ | 4,3 s | P4: % y altura del daño, vistas previas, cabecera rehecha |
 | `tests/test_hallazgos_motor.py` | 24 ✔ | 7,8 s | P3–P4: hallazgos de una revisión adversarial (centro de video destruido, MP4 pegados, PNG con alto volteado, bits volteados en el arranque…) |
@@ -434,9 +435,10 @@ hardware exacto de los tiempos anteriores.
   se detecta: no hay verificación de integridad por sector.
 - **Constantes sin calibrar:** $\tau = 5$ s, el umbral de 8 y 64 fallos, el factor 4 de
   `_LENTITUD_ZONA_DANADA` y los topes por tipo se eligieron a mano.
-- **Fragmentación:** solo se reúne un archivo fragmentado si la cadena FAT es correcta o tiene
-  enlaces con un solo bit volteado. Con la
-  FAT perdida, un JPEG partido queda PARCIAL (la parte de arriba) y no se reensambla.
+- **Fragmentación:** con la FAT correcta (o con enlaces de un solo bit volteado) se reúne
+  cualquier archivo. Con la FAT perdida solo se reúnen las fotos JPEG con marcas de reinicio
+  (RST), por su contenido (`reensamblar_jpeg`, artículo 7, §4.2), y solo si cada salto de
+  sitio cae en un cluster con al menos un RST. Las demás quedan PARCIAL (la parte de arriba).
 - **Validadores:** OK depende de Pillow y ffmpeg. En video que no es MJPEG, el recuento de
   cuadros dañados es aproximado y por lo bajo (`docs/DISENO.md`). CR3 no tiene validador.
 - **Rendimiento:** la búsqueda corre en un solo hilo. Los tiempos se midieron en una sola

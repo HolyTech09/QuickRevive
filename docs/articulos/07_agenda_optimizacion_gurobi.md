@@ -26,6 +26,9 @@ fragmentación, 3 semillas y clusters de 32, 16 y 8 KB. Resultados:
   primer modelo («ingenuo») daba un óptimo *mejor* que la verdad y fotos peores que la
   heurística.
 
+La voraz, con este costo, **ya está integrada en QuickRevive** (§4.2): saca el 98–100 % de
+las fotos en las mismas tarjetas, sin Gurobi.
+
 Los otros modelos (M2–M5) siguen siendo una agenda sin resultados.
 
 **Palabras clave:** carving, reensamblado de fragmentos, MILP, caminos disjuntos, Gurobi,
@@ -253,6 +256,45 @@ Respecto a §3.1 hubo cuatro cambios. Los cuatro vienen de fallos medidos (§6.1
 4. **Poda por alcanzabilidad:** solo entran al modelo los clusters a los que se puede llegar
    desde alguna cabecera.
 
+### 4.2 La voraz dentro de QuickRevive
+
+E1 mostró que la heurística voraz con este costo empata o supera al modelo exacto, que es
+gratis y que no necesita licencia. Por eso es lo que se integró en la aplicación, en
+[`recuperador/core/reensamblar_jpeg.py`](../../recuperador/core/reensamblar_jpeg.py). Gurobi
+queda solo en `experimentos/`.
+
+**Cuándo entra.** Al terminar la pasada normal (lectura contigua y, si hay, cadena FAT), cada
+foto JPEG que no salió OK se apunta para reunirla si cumple tres condiciones: está en un
+volumen con clusters, es JPEG secuencial con Huffman y su cabecera trae marcas de reinicio
+(DRI > 0). Después se hace una sola pasada por los clusters que no son de ningún archivo ya
+OK ni el inicio de otro hallazgo, y se reúnen todas las fotos apuntadas a la vez.
+
+**Diferencias con el experimento**, para que funcione en tarjetas reales:
+
+| Cambio | Por qué |
+|---|---|
+| Costos **bajo demanda**: solo para la cola de cada camino abierto, y se guardan | Precalcular todos los pares es O(N²); una tarjeta formateada tiene millones de clusters |
+| **Atajo del contiguo**: si el cluster siguiente en el disco encaja con un costo ≤ 12, no se compara con más | Las cámaras escriben casi siempre seguido; ahorra la mayoría de las decodificaciones |
+| **Conteo de RST dentro de la voraz**: no se acepta una unión que pase de `intervalos − 1` RST, ni un FFD9 antes de tiempo | Es el corte *lazy* por filas de §4.1, aplicado de forma local |
+| **Tablas por foto** (clave de caché = DQT + DHT + SOF + DRI + SOS) | En una tarjeta puede haber fotos de varias cámaras |
+| **Bordes verticales u horizontales** | Si cada intervalo son filas enteras se comparan los bordes de arriba y abajo; si no, el borde derecho de un intervalo con el izquierdo del siguiente |
+| **Clusters sin ningún marcador** se pegan al anterior en el disco (hasta 64) | Sin marcador no hay forma de saber de quién son con este costo |
+| **Topes**: 2000 candidatos por cola (los más cercanos, ¾ hacia delante), 3000 nodos en caché, 600 s en total, un byte de índice por cluster | Memoria y tiempo acotados en una tarjeta de 128 GB |
+| Filtro rápido con los primeros 512 bytes | Cualquier `FF xx` que no sea `FF00`, RST o EOI descarta el cluster; con datos al azar pasa en promedio a los ~260 bytes |
+
+**Nada se marca OK por reunirse.** La foto reunida se escribe y pasa por el mismo validador
+que cualquier otra (Pillow, orden de los RST y segunda opinión de ffmpeg). Solo si sale OK
+sustituye al resultado anterior: se borran la foto a medias y su vista previa, y se conserva
+el nombre. Si no, todo queda como estaba.
+
+**Un fallo previo que salió al integrar.** Al medir una foto en trozos, `tam_jpeg` seguía
+leyendo «segmentos» en la basura de detrás hasta dar con el FFD9 de *otra* foto. La daba por
+entera (`fiable`) y la búsqueda se saltaba todo ese tramo, con las cabeceras de por medio. En
+una prueba se perdían 3 de 4 fotos antes de llegar a reunir nada. Ahora, si dentro de los
+datos comprimidos aparece un `FF D8 FF` al principio de un sector con un segmento válido
+detrás, la medida se corta ahí y deja de ser fiable
+(`test_medir_no_se_salta_la_cabecera_de_otra_foto`).
+
 ## 5. Evaluación (E1)
 
 ### 5.1 Montaje
@@ -321,6 +363,37 @@ las 24 instancias (columna `exacto_es_la_verdad` del CSV).
   - El solver encuentra justo esos huecos del modelo. La voraz, que decide localmente, cae menos
     en ellos.
 
+### 5.4 La voraz de la aplicación con las mismas tarjetas
+
+`python e1_app.py --cluster 32768 16384 8192 --p 0 0.1 0.2 0.4 --semillas 1 2 3` →
+`resultados/e1_app.csv`. Son las mismas 36 tarjetas, ahora con `reensamblar_jpeg`, en un solo
+hilo y sin precalcular costos. Los tiempos incluyen indexar el disco.
+
+| Cluster | `p` | Voraz E1 | **Voraz de la app** | Segundos (app) | Uniones decodificadas (app) |
+|---|---|---|---|---|---|
+| 32 KB | 0 – 0,4 | 100 | **100** | 3,7 – 6,2 | 120 – 412 |
+| 16 KB | 0 – 0,4 | 100 | **100** | 8,7 – 19,1 | 300 – 1959 |
+| 8 KB | 0 | 99 | **100** | 16,5 | 877 |
+| 8 KB | 0,1 | 98 | **100** | 28,2 | 3120 |
+| 8 KB | 0,2 | 97 | **99,3** | 40,8 | 5037 |
+| 8 KB | 0,4 | 95 | **98,0** | 64,1 | 9326 |
+
+(Las columnas «Voraz E1» de 8 KB son la media de 2 semillas, como en §5.2; las de la app, de 3.)
+
+- **Sale igual o mejor que la voraz del experimento** en todas las casillas. A 8 KB la mejora
+  viene del conteo de RST dentro de la voraz, que descarta caminos con un número de filas
+  imposible.
+- **Coste:** una unión decodificada cuesta unos 7 ms en Python puro. El atajo del contiguo
+  hace que con poca fragmentación casi no se comparen candidatos.
+- La corrida se hizo antes de añadir los topes de candidatos y de caché (§4.2). Con estas
+  tarjetas no se alcanzan (≤ 740 clusters), así que el resultado es el mismo.
+
+Además, con las tarjetas FAT32 «formateadas» de las pruebas (4 fotos de 320×240, 3 cortes por
+foto, basura al azar entre trozos, 12 semillas): con clusters de 4 KB salen **las 48 fotos**
+idénticas. Con clusters de 2 KB y RST cada 2 filas, o con clusters de 512 B, casi ninguna:
+ahí cada intervalo de reinicio ocupa varios clusters y los saltos caen en clusters sin
+marcador. En **ningún caso** salió como OK una foto distinta del original.
+
 ## 6. Discusión
 
 ### 6.1 Fallos y lecciones (medidos)
@@ -385,8 +458,9 @@ las 24 instancias (columna `exacto_es_la_verdad` del CSV).
    ninguna fila entera, decodificando desde el RST más cercano. Después, repetir E1 a 8 y 4 KB
    con la licencia completa.
 2. **E1 sin RST**, con una formulación de costo dependiente del camino (generación de columnas).
-3. **Integrar en QuickRevive la heurística voraz con este costo**, que es barata y libre, para
-   tarjetas sin índice. El modelo exacto quedaría como opción experimental.
+3. ~~Integrar en QuickRevive la heurística voraz con este costo.~~ Hecho (§4.2 y §5.4). Lo que
+   queda: los clusters sin ningún marcador (intervalos más largos que un cluster), con un
+   estado de decodificación que se arrastra por el camino.
 4. **El resto de la agenda:** M1 y M2 juntos, E3 con M3, y M4 cuando exista la copia con varias
    lecturas.
 

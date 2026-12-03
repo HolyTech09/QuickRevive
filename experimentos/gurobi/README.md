@@ -11,6 +11,7 @@ La aplicación **no** depende de nada de esta carpeta.
 | `jpeg_rst.py` | Decodificador mínimo de JPEG baseline: decodifica UN intervalo de reinicio suelto y exige que encaje exacto. |
 | `reensamblar.py` | Costos entre clusters, heurística voraz *Parallel Unique Path* y modelo exacto (k caminos disjuntos, ciclos eliminados con restricciones *lazy*) en Gurobi. |
 | `e1.py` | Barrido de parámetros; escribe `resultados/e1.csv`. |
+| `e1_app.py` | Las mismas tarjetas con la voraz **de la aplicación** (`recuperador/core/reensamblar_jpeg.py`); escribe `resultados/e1_app.csv`. No necesita Gurobi. |
 
 ```
 pip install gurobipy numpy pillow
