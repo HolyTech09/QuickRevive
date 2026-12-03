@@ -1,6 +1,6 @@
 # Agenda de investigación: problemas de recuperación forense planteados como programación entera
 
-**Serie técnica QuickRevive, artículo 7 (propuesta; nada de esto está implementado todavía)**
+**Serie técnica QuickRevive, artículo 7 (agenda; el experimento E1 ya está hecho, §5; nada de esto está en la aplicación)**
 
 ## Resumen
 
@@ -15,8 +15,18 @@ La candidata principal es el **reensamblado de JPEG fragmentados** como k camino
 vértices (Pal y Memon), con eliminación de subtours mediante restricciones *lazy*. Proponemos
 medirlo contra la heurística voraz con 50 JPEG partidos en clusters de 32 KB y barajados.
 
-Este artículo es una **agenda**: no contiene resultados. Todo número que aparezca es un diseño
-experimental, no una medición.
+El experimento E1 ya se corrió (§5), con 50 fotos sintéticas más 10 señuelos, 4 niveles de
+fragmentación, 3 semillas y clusters de 32, 16 y 8 KB. Resultados:
+
+- Con clusters de 32 y 16 KB, el modelo exacto devuelve **exactamente la solución verdadera**
+  en las 24 corridas, en ≤ 0,01 s. El carving contiguo baja hasta el 11 %.
+- La heurística voraz también llega al 100 % en esos casos. Con 8 KB llega al 95–99 %; el
+  modelo exacto, al 94–95 %.
+- La lección principal: **un solver exacto amplifica los errores del modelo de costos.** El
+  primer modelo («ingenuo») daba un óptimo *mejor* que la verdad y fotos peores que la
+  heurística.
+
+Los otros modelos (M2–M5) siguen siendo una agenda sin resultados.
 
 **Palabras clave:** carving, reensamblado de fragmentos, MILP, caminos disjuntos, Gurobi,
 restricciones perezosas.
@@ -100,7 +110,7 @@ variables de flujo de bytes.
 
 **Tamaño esperado:** cientos de fragmentos y miles de arcos factibles una vez que el filtro
 Huffman elimina la mayoría. Con ese tamaño, este tipo de modelo se suele resolver en segundos.
-Es una conjetura que el experimento debe comprobar.
+E1 lo confirmó (§5.2): de 156 a 1331 arcos y entre 0,01 y 25 s.
 
 **Experimento E1:**
 
@@ -205,70 +215,180 @@ tener varias versiones.
 - **Búsqueda del SPS/PPS de H.264:** el espacio es pequeño y el costo real está en el oráculo
   (ffmpeg), no en la combinatoria.
 
-## 4. Implementación propuesta
+## 4. Implementación (E1)
+
+Está en [`experimentos/gurobi/`](../../experimentos/gurobi/README.md):
+
+| Archivo | Qué hace |
+|---|---|
+| `tarjeta.py` | Genera la tarjeta sintética, el carving contiguo de referencia y la puntuación |
+| `jpeg_rst.py` | Decodificador mínimo de JPEG baseline: un intervalo de reinicio suelto, que debe encajar exacto |
+| `reensamblar.py` | Costos `c_ij`, heurística voraz *Parallel Unique Path* y el modelo M1 en `gurobipy` |
+| `e1.py` | Barrido de parámetros → `resultados/e1.csv` |
+
+- **Dependencias:** `gurobipy`, `numpy` y `pillow`, solo en `experimentos/`. La aplicación no
+  depende de Gurobi.
+- **Integración futura:** la aplicación solo podría usar un solver libre (HiGHS) o la
+  heurística, porque el instalador no puede llevar una licencia comercial.
+
+### 4.1 Cómo quedó M1 tras el experimento
+
+Respecto a §3.1 hubo cuatro cambios. Los cuatro vienen de fallos medidos (§6.1).
+
+1. **El costo usa las marcas de reinicio (RST).** Las fotos son de «la misma cámara»: 640×480,
+   calidad 90 y un RST por fila de MCU, como hacen muchas cámaras. En cada RST se reinicia el
+   valor DC, así que la unión «cola de `i` + cabeza de `j`» se puede decodificar **sola**, sin el
+   resto del archivo. Para que el arco `(i, j)` exista deben cumplirse tres condiciones:
+   - el primer RST de `j` es el siguiente, módulo 8, al último de `i`;
+   - la unión decodifica exactamente una fila (40 MCU) y termina en el último byte, con relleno
+     de unos;
+   - su longitud está entre ¼ y 4 veces la de una fila típica.
+
+   `c_ij` es la diferencia media de luminancia en los dos bordes de esa fila. Se rebaja en 2 si
+   `j` está justo después de `i` en el disco.
+2. **No hay multa por cluster suelto** (`μ = 0`; antes era 100).
+3. **Corte *lazy* por número de filas.** Si un camino llega al fin de imagen con un número de RST
+   distinto de `filas − 1` (lo que dice la cabecera), se agrega
+   `Σ_{arcos del camino} x ≤ |camino| − 2`, que descarta ese camino concreto.
+4. **Poda por alcanzabilidad:** solo entran al modelo los clusters a los que se puede llegar
+   desde alguna cabecera.
+
+## 5. Evaluación (E1)
+
+### 5.1 Montaje
 
 ```
-experimentos/
-  gurobi/
-    generar_tarjeta.py      # E1: JPEG sintéticos → clusters → imagen FAT32 barajada
-    costos.py               # filtro Huffman y discontinuidad de borde (reusa core/reparar_jpeg)
-    voraz.py                # Greedy Unique Path (línea base)
-    m1_reensamblado.py      # gurobipy + callback lazy
-    medir.py                # % idénticas, % decodificables, tiempo, gap → CSV
+cd experimentos/gurobi
+python e1.py --fotos 50 --cluster 32768 16384 8192 --p 0 0.1 0.2 0.4 --senuelos 10 --semillas 1 2 3
 ```
 
-- **Dependencias:** `gurobipy` solo en `experimentos/`. La aplicación no dependerá de Gurobi.
-- **Integración futura:** la aplicación solo aceptaría un solver libre (HiGHS vía `scipy.optimize.milp`)
-  o la heurística, porque el instalador no puede llevar una licencia comercial.
-- **Licencia de Gurobi:** la del autor es personal y solo se usa para los experimentos.
+- **Fotos:** 50 sintéticas (fractal de Mandelbrot con zoom al azar, color, degradado y grano),
+  de unos 100–140 KB cada una.
+- **Señuelos:** 10 fotos de la misma cámara con el primer cluster sobrescrito. Sus demás
+  clusters son datos JPEG válidos que no corresponden a ninguna cabecera.
+- **Basura:** un 10 % de clusters de relleno, y el resto del último cluster de cada foto lleno
+  de bytes al azar.
+- **Fragmentación:** entre dos clusters seguidos de una foto, con probabilidad `p` la foto salta a
+  otro sitio. Todas las piezas se barajan en el disco.
+- **Métrica:** porcentaje de fotos **idénticas bit a bit** al original.
+- **Equipo:** 16 hilos. Gurobi 14.0.0 con la licencia limitada de pip (2000 variables y 2000
+  restricciones).
 
-## 5. Evaluación
+### 5.2 Resultados
 
-Pendiente. Este artículo se actualizará con:
+Porcentaje de fotos idénticas. Es la media de 3 semillas, salvo en 8 KB: ahí la voraz y el
+exacto usan solo las 2 semillas que caben en la licencia limitada, para que la comparación sea
+justa.
 
-- Tablas de E1 para cada `p`.
-- Curvas de tiempo frente a número de fragmentos.
-- La brecha entre la heurística, HiGHS y Gurobi.
+| Cluster | `p` | Contiguo | Voraz (PUP) | Exacto ingenuo | **Exacto (M1 final)** |
+|---|---|---|---|---|---|
+| 32 KB | 0 | 100 | 100 | 95,3 | **100** |
+| 32 KB | 0,1 | 80,0 | 100 | 95,3 | **100** |
+| 32 KB | 0,2 | 62,7 | 100 | 95,3 | **100** |
+| 32 KB | 0,4 | 34,0 | 100 | 95,3 | **100** |
+| 16 KB | 0 | 100 | 100 | 84,0 | **100** |
+| 16 KB | 0,1 | 66,7 | 100 | 84,0 | **100** |
+| 16 KB | 0,2 | 41,3 | 100 | 84,0 | **100** |
+| 16 KB | 0,4 | 11,3 | 100 | 84,0 | **100** |
+| 8 KB | 0 | 100 | 99 | — | 95 |
+| 8 KB | 0,1 | 25,3 | 98 | — | 95 |
+| 8 KB | 0,2 | 12,0 | 97 | — | 95 |
+| 8 KB | 0,4 | 0,0 | 95 | — | 94 |
 
-## 6. Discusión anticipada
+Tamaño y tiempos (media por instancia):
 
-### 6.1 *Red flags* previstas
+| Cluster | Clusters | Arcos válidos | Arcos falsos | Costos (16 hilos) | Gurobi | Cortes *lazy* |
+|---|---|---|---|---|---|---|
+| 32 KB | 209 | 156 | 48 | 5 s | ≤ 0,01 s | 1–2 |
+| 16 KB | 384 | 439 | 200 | 12 s | ≤ 0,01 s | 4–25 |
+| 8 KB | 737 | 1331 | 828 | 35 s | 7–25 s | 430–540 |
 
-- **La calidad depende de `c_ij`.** Un óptimo exacto de un costo malo sigue siendo malo. Hay que
-  medir cuánto aporta el solver frente a cuánto aporta un mejor costo; por ejemplo, la heurística
-  con el costo nuevo.
-- **Datos sintéticos.** Las cámaras reales fragmentan según su sistema de archivos y su forma de
-  escribir. Hay que validar con al menos una tarjeta real de prueba (sin fotos personales: llenarla
-  con fotos sintéticas, borrar y reescribir).
-- **Dependencia de una licencia comercial.** La aplicación debe funcionar sin Gurobi.
+Tras corregir el filtro de longitud (§6.1, fallo 3), ninguna unión verdadera quedó fuera de los
+arcos. Con clusters de 32 y 16 KB, la solución del modelo final es **idéntica a la verdad** en
+las 24 instancias (columna `exacto_es_la_verdad` del CSV).
 
-### 6.2 *Green flags*
+### 5.3 Lectura
 
-- La verificación por decodificación hace que una mala solución del modelo nunca llegue al
-  usuario como «OK».
-- Los modelos M1 y M2 comparten datos y se pueden resolver juntos.
-- Cada modelo tiene una línea base existente con la que compararse.
+- **Carving contiguo.** Es lo que hace QuickRevive hoy cuando no hay índice. Cae casi
+  linealmente con `p`, y con `p = 0,4` y clusters de 8 KB no saca ninguna foto.
+- **Heurística voraz.** Con este costo ya es casi perfecta. Combinar «RST + unión que encaja
+  exacto + continuidad de píxeles» deja muy pocos arcos falsos que compitan de verdad.
+- **Modelo exacto.** Solo empata con clusters grandes, y con los pequeños pierde:
+  - A 8 KB su óptimo cuesta entre 5 y 60 unidades **menos** que la solución verdadera (columna
+    `exacto_obj_menos_verdad`). El costo todavía no separa bien.
+  - El motivo: muchos clusters de 8 KB no tienen ninguna fila entera, y entonces solo se mide un
+    borde, o ninguno.
+  - El solver encuentra justo esos huecos del modelo. La voraz, que decide localmente, cae menos
+    en ellos.
 
-### 6.3 Variantes
+## 6. Discusión
 
-- **Para M1:** programación por restricciones (CP-SAT de OR-Tools), con `AddCircuit` en lugar de
-  callbacks.
-- **Para M3:** un modelo oculto de Markov con Viterbi, que sería la versión probabilística.
-- **Aprender `c_ij`:** un clasificador entrenado con pares de fragmentos sintéticos.
+### 6.1 Fallos y lecciones (medidos)
+
+1. **La autosincronización de Huffman engaña.** Al pegar media fila con media fila de otra, el
+   decodificador se resincroniza solo. En la prueba de `jpeg_rst.py`, el 33 % de los empalmes
+   falsos entre filas vecinas «decodificaban sin errores». *Lección:* que decodifique sin error
+   no prueba que la unión sea correcta. Hace falta exigir que encaje exacto (número de MCU, último
+   byte y relleno) y medir la continuidad de los píxeles.
+2. **El modelo ingenuo daba un óptimo mejor que la verdad.** Con una multa `μ = 100` por cluster
+   suelto, al modelo le convenía «tragarse» los clusters de los señuelos: una foto real se
+   desviaba hacia la cola de un señuelo para dejar menos clusters sueltos. Resultado: 84–95 %
+   contra el 100 % de la voraz, con un objetivo **más bajo** que el de la solución verdadera en
+   todas las instancias. *Lección:* antes de culpar al solver, hay que comparar el objetivo de su
+   solución con el de la verdad. Si es menor, el modelo está mal especificado.
+3. **Un filtro que perdía uniones verdaderas.** Con 8 KB hay clusters sin ninguna fila entera.
+   Su «tamaño típico de fila» valía 0 y el filtro de longitud rechazaba sus uniones verdaderas:
+   se perdían 1 o 2 por instancia. Al no filtrar en esos casos se pierden 0. *Lección:* hay que
+   medir siempre `arcos_verdaderos_perdidos`. Un filtro que poda la verdad pone un techo que
+   ningún solver puede superar.
+4. **La restricción de tamaño de la cabecera sí ayuda.** El corte *lazy* por número de filas
+   (§4.1) arregló el último caso que fallaba a 32 KB, y solo necesitó 1–25 cortes a 32 y 16 KB.
+
+### 6.2 *Red flags*
+
+- **Un solver exacto amplifica los errores del modelo de costos.** El óptimo de un costo malo
+  puede ser peor que una heurística, porque busca justo los huecos del modelo.
+- **Datos sintéticos de una sola «cámara».** Todas las fotos tienen las mismas tablas, el mismo
+  tamaño y RST en cada fila. Muchos celulares no usan RST, y sin RST este costo no existe: habría
+  que decodificar el camino entero, con un costo que depende del camino (§6.4).
+- **La licencia limitada** no alcanzó para una de las tres instancias de 8 KB (unas 2000
+  variables).
+
+### 6.3 *Green flags*
+
+- Todo se reproduce con un solo comando y queda en `resultados/e1.csv`.
+- La verdad es conocida y la métrica es estricta: foto idéntica bit a bit.
+- El diagnóstico `obj(solver) − obj(verdad)` distingue «el modelo está mal» de «el solver no
+  llega».
+- La decodificación sigue siendo quien verifica: si esto se integra, nada llega al usuario como
+  «OK» sin pasar por el validador.
+
+### 6.4 Variantes y caminos
+
+- **Costo dependiente del camino**, decodificando el prefijo real. Es lo que hacen Pal y Memon
+  con la voraz secuencial. En un MILP exige otra formulación, por ejemplo generación de columnas
+  con caminos completos como columnas.
+- **Programación por restricciones** (CP-SAT con `AddCircuit`) en lugar de *callbacks*.
+- **Aprender `c_ij`** a partir de pares de fragmentos sintéticos.
 
 ## 7. Amenazas a la validez
 
-Hasta que E1 se ejecute, **ninguna** afirmación de mejora está demostrada. La estimación de
-tiempos (§3.1) es una conjetura basada en la experiencia con modelos parecidos, no una medición.
+- **Datos:** son sintéticos, de una sola configuración de cámara y con RST en cada fila. No se
+  probó ninguna tarjeta real.
+- **Repeticiones:** solo hay 3 semillas por casilla; a 8 KB, el modelo exacto solo corrió con 2.
+- **Comparaciones:** no se comparó con HiGHS ni con la versión secuencial de Pal y Memon.
+- **Alcance:** los demás modelos (M2–M5) siguen sin experimento.
 
 ## 8. Trabajo futuro
 
-Orden propuesto:
-
-1. E1 con M1.
-2. M1 + M2 juntos.
-3. E3 con M3 y recursos.
-4. M4, cuando exista la copia con varias lecturas.
+1. **Mejorar el costo antes que el solver.** Medir los dos bordes también en clusters sin
+   ninguna fila entera, decodificando desde el RST más cercano. Después, repetir E1 a 8 y 4 KB
+   con la licencia completa.
+2. **E1 sin RST**, con una formulación de costo dependiente del camino (generación de columnas).
+3. **Integrar en QuickRevive la heurística voraz con este costo**, que es barata y libre, para
+   tarjetas sin índice. El modelo exacto quedaría como opción experimental.
+4. **El resto de la agenda:** M1 y M2 juntos, E3 con M3, y M4 cuando exista la copia con varias
+   lecturas.
 
 ## Referencias
 

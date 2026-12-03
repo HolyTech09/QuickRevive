@@ -1,0 +1,37 @@
+fotos,cluster_kb,p,senuelos,semilla,clusters,arcos,arcos_verdaderos_perdidos,arcos_falsos,seg_costos,contiguo_pct,voraz_pct,ingenuo_pct,ingenuo_obj_bajo_verdad,exacto_pct,exacto_es_la_verdad,seg_gurobi,gap,vars,restricciones,cortes,error_gurobi,error_ingenuo,exacto_obj_menos_verdad
+50,32,0.0,10,1,212,159,0,51,4.9,100.0,100.0,96.0,True,100.0,True,0.0,0.0,306,280,1,,,
+50,32,0.0,10,2,205,143,0,37,4.9,100.0,100.0,98.0,True,100.0,True,0.0,0.0,294,270,1,,,
+50,32,0.0,10,3,211,166,0,57,5.5,100.0,100.0,92.0,True,100.0,True,0.0,0.0,328,292,2,,,
+50,32,0.1,10,1,212,159,0,51,5.0,76.0,100.0,96.0,True,100.0,True,0.0,0.0,306,280,1,,,
+50,32,0.1,10,2,205,143,0,37,4.7,84.0,100.0,98.0,True,100.0,True,0.0,0.0,294,270,1,,,
+50,32,0.1,10,3,211,166,0,57,6.2,80.0,100.0,92.0,True,100.0,True,0.0,0.0,328,292,2,,,
+50,32,0.2,10,1,212,159,0,51,5.7,56.0,100.0,96.0,True,100.0,True,0.0,0.0,306,280,1,,,
+50,32,0.2,10,2,205,143,0,37,5.0,60.0,100.0,98.0,True,100.0,True,0.0,0.0,294,270,1,,,
+50,32,0.2,10,3,211,166,0,57,5.3,72.0,100.0,92.0,True,100.0,True,0.0,0.0,328,292,2,,,
+50,32,0.4,10,1,212,159,0,51,4.9,22.0,100.0,96.0,True,100.0,True,0.0,0.0,306,280,1,,,
+50,32,0.4,10,2,205,143,0,37,4.7,42.0,100.0,98.0,True,100.0,True,0.0,0.0,294,270,1,,,
+50,32,0.4,10,3,211,166,0,57,5.1,38.0,100.0,92.0,True,100.0,True,0.0,0.0,328,292,2,,,
+50,16,0.0,10,1,385,446,0,210,11.7,100.0,100.0,84.0,True,100.0,True,0.01,0.0,742,594,24,,,
+50,16,0.0,10,2,377,421,0,184,11.5,100.0,100.0,84.0,True,100.0,True,0.01,0.0,706,578,4,,,
+50,16,0.0,10,3,390,449,0,207,12.5,100.0,100.0,84.0,True,100.0,True,0.01,0.0,762,612,20,,,
+50,16,0.1,10,1,385,446,0,210,12.0,70.0,100.0,84.0,True,100.0,True,0.01,0.0,742,594,25,,,
+50,16,0.1,10,2,377,421,0,184,11.2,66.0,100.0,84.0,True,100.0,True,0.01,0.0,706,578,4,,,
+50,16,0.1,10,3,390,449,0,207,12.1,64.0,100.0,84.0,True,100.0,True,0.01,0.0,762,612,15,,,
+50,16,0.2,10,1,385,446,0,210,11.7,44.0,100.0,84.0,True,100.0,True,0.01,0.0,742,594,22,,,
+50,16,0.2,10,2,377,421,0,184,11.3,46.0,100.0,84.0,True,100.0,True,0.01,0.0,706,578,4,,,
+50,16,0.2,10,3,390,449,0,207,12.3,34.0,100.0,84.0,True,100.0,True,0.01,0.0,762,612,21,,,
+50,16,0.4,10,1,385,446,0,210,12.1,10.0,100.0,84.0,True,100.0,True,0.01,0.0,742,594,18,,,
+50,16,0.4,10,2,377,421,0,184,11.2,14.0,100.0,84.0,True,100.0,True,0.01,0.0,706,578,4,,,
+50,16,0.4,10,3,390,449,0,207,12.8,10.0,100.0,84.0,True,100.0,True,0.01,0.0,762,612,23,,,
+50,8,0.0,10,1,732,1247,0,754,34.1,100.0,100.0,,,96.0,False,9.68,0.0,1861,1236,536,,Model too large for size-limited license; visit https://guro,-41.5
+50,8,0.0,10,2,726,1338,0,838,34.6,100.0,98.0,,,94.0,False,8.71,0.0,1950,1226,531,,Model too large for size-limited license; visit https://guro,-5.2
+50,8,0.0,10,3,753,1408,0,893,37.0,100.0,100.0,,,,,,,,,,Model too large for size-limited license; visit https://gurobi.com/unrestricted ,Model too large for size-limited license; visit https://guro,
+50,8,0.1,10,1,732,1247,0,754,34.3,26.0,100.0,,,96.0,False,7.32,0.0,1861,1236,429,,Model too large for size-limited license; visit https://guro,-47.5
+50,8,0.1,10,2,726,1338,0,838,34.8,24.0,96.0,,,94.0,False,17.0,0.0,1950,1226,481,,Model too large for size-limited license; visit https://guro,-5.2
+50,8,0.1,10,3,753,1408,0,893,37.2,26.0,100.0,,,,,,,,,,Model too large for size-limited license; visit https://gurobi.com/unrestricted ,Model too large for size-limited license; visit https://guro,
+50,8,0.2,10,1,732,1247,0,754,34.8,12.0,100.0,,,96.0,False,12.13,0.0,1861,1236,486,,Model too large for size-limited license; visit https://guro,-47.5
+50,8,0.2,10,2,726,1338,0,838,34.4,12.0,94.0,,,94.0,False,17.95,0.0,1950,1226,517,,Model too large for size-limited license; visit https://guro,-13.2
+50,8,0.2,10,3,753,1408,0,893,36.6,12.0,98.0,,,,,,,,,,Model too large for size-limited license; visit https://gurobi.com/unrestricted ,Model too large for size-limited license; visit https://guro,
+50,8,0.4,10,1,732,1247,0,754,34.7,0.0,96.0,,,94.0,False,25.19,0.0,1861,1236,480,,Model too large for size-limited license; visit https://guro,-59.8
+50,8,0.4,10,2,726,1338,0,838,34.8,0.0,94.0,,,94.0,False,24.62,0.0,1950,1226,533,,Model too large for size-limited license; visit https://guro,-15.2
+50,8,0.4,10,3,753,1408,0,893,37.3,0.0,98.0,,,,,,,,,,Model too large for size-limited license; visit https://gurobi.com/unrestricted ,Model too large for size-limited license; visit https://guro,
