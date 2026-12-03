@@ -728,6 +728,27 @@ class Volumen:
             c = self.siguiente(c)
         return lista
 
+    def cadena_corregida(self, cluster: int, max_clusters: Optional[int] = None) -> Optional[list[int]]:
+        """Como `cadena`, pero donde un enlace parece un bit volteado (`enlace_sospechoso`)
+        sigue por el cluster consecutivo. None si la cadena no tiene enlaces sospechosos.
+        Es solo otra hipotesis: quien llama la valida con el contenido."""
+        lista: list[int] = []
+        visto: set[int] = set()
+        cambio = False
+        c: Optional[int] = cluster
+        while c is not None and 2 <= c < self.fin and c not in visto:
+            visto.add(c)
+            lista.append(c)
+            if max_clusters is not None and len(lista) >= max_clusters:
+                break
+            alt = self.enlace_sospechoso(c)
+            if alt is not None:
+                cambio = True
+                c = alt
+            else:
+                c = self.siguiente(c)
+        return lista if cambio else None
+
     # ---- directorio ----
 
     def _entradas_exfat(self, ocupado=None) -> Iterator[tuple[int, EntradaDir]]:

@@ -90,6 +90,7 @@ def test_expandir_carpetas_y_clases(tmp_path):
 def test_convertir_avisa_cada_resultado_y_el_final(tmp_path):
     origen = tmp_path / "foto.png"
     Image.new("RGB", (64, 48), (200, 30, 30)).save(origen)
+    antes = origen.read_bytes()
     api = _Api()
     r = api.empezar("convertir", {"rutas": [str(origen)], "salida": str(tmp_path / "out"), "formato": "JPG"})
     assert r["ok"]
@@ -99,7 +100,7 @@ def test_convertir_avisa_cada_resultado_y_el_final(tmp_path):
     assert len(res) == 1 and res[0]["estado"] == OK and res[0]["clase"] == "foto"
     assert Path(res[0]["salida"]).is_file() and Path(res[0]["salida"]).parent == tmp_path / "out"
     assert res[0]["miniatura"].startswith("data:image/jpeg;base64,")
-    assert origen.read_bytes() == origen.read_bytes()      # el original sigue ahí, intacto
+    assert origen.read_bytes() == antes                    # el original sigue ahí, intacto
     assert any(e["tipo"] == "progreso" for e in api.eventos)
 
 
@@ -121,6 +122,58 @@ def test_no_deja_dos_trabajos_a_la_vez_y_se_puede_cancelar(tmp_path, monkeypatch
     assert api.cancelar(r1["trabajo"])
     assert api.esperar_fin(r1["trabajo"])["tipo"] == "cancelado"
     assert api.empezar("mejorar", {"rutas": [], "salida": str(tmp_path), "opciones": {}})["ok"]
+
+
+def test_dos_clics_a_la_vez_no_lanzan_dos_trabajos(tmp_path, monkeypatch):
+    """La comprobación de «trabajo en curso» y el alta del trabajo van en un solo paso."""
+    api = _Api()
+    soltar = threading.Event()
+
+    def lento(ctx, rutas, salida, formato):
+        while not soltar.is_set():
+            ctx.cancel.comprobar()
+            time.sleep(0.02)
+
+    monkeypatch.setattr(puente.trabajos, "trabajo_convertir", lento)
+    preparar = api._preparar
+
+    def preparar_lento(clase, datos):     # abre la ventana entre «¿hay otro?» y «apúntalo»
+        r = preparar(clase, datos)
+        time.sleep(0.2)
+        return r
+
+    monkeypatch.setattr(api, "_preparar", preparar_lento)
+    barrera = threading.Barrier(2)
+    respuestas: list[dict] = []
+
+    def clic():
+        barrera.wait()
+        respuestas.append(api.empezar("convertir", {"rutas": [], "salida": str(tmp_path), "formato": "JPG"}))
+
+    hilos = [threading.Thread(target=clic) for _ in range(2)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    try:
+        assert sorted(r["ok"] for r in respuestas) == [False, True]
+    finally:
+        soltar.set()
+        for r in respuestas:
+            if r["ok"]:
+                api.esperar_fin(r["trabajo"])
+
+
+def test_los_trabajos_terminados_no_se_acumulan(tmp_path):
+    api = _Api()
+    for _ in range(3):
+        r = api.empezar("revisar", {"rutas": []})
+        api.esperar_fin(r["trabajo"])
+    t = time.monotonic() + 5
+    while api._trabajos and time.monotonic() < t:
+        time.sleep(0.02)
+    assert api._trabajos == {}
+    assert not api.cancelar(r["trabajo"])      # ya terminó: no hay nada que cancelar
 
 
 def test_revisar_manda_el_diagnostico(tmp_path):

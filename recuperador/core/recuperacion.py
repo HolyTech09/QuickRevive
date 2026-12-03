@@ -685,21 +685,24 @@ def _escribir(fuente, ini: int, tam: int, destino: Path, cancel: Cancelador, avi
     return pos
 
 
-def _candidato_cadena(m, h: _Hallazgo):
-    """Segunda opinion: el archivo siguiendo la cadena del indice (FAT)."""
+def _candidatos_cadena(m, h: _Hallazgo) -> list:
+    """Segunda (y tercera) opinion: el archivo siguiendo la cadena del indice (FAT) y,
+    si en ella hay un enlace que parece un bit volteado, la misma cadena corregida."""
     vol = h.zona.vol
     if vol is None:
-        return None
-    cad = vol.cadena(h.numero)
-    if len(cad) < 2:
-        return None
-    vista = VistaCadena(m, vol, cad)
-    if vista.fragmentos < 2:
-        return None                 # la cadena es contigua: es la misma lectura
-    med = medir(h.tipo, vista, 0, len(vista))
-    if med is None or med.tam <= 0:
-        return None
-    return vista, 0, min(med.tam, len(vista)), med.fiable
+        return []
+    salida = []
+    for cad in (vol.cadena(h.numero), vol.cadena_corregida(h.numero)):
+        if not cad or len(cad) < 2:
+            continue
+        vista = VistaCadena(m, vol, cad)
+        if vista.fragmentos < 2:
+            continue                # la cadena es contigua: es la misma lectura
+        med = medir(h.tipo, vista, 0, len(vista))
+        if med is None or med.tam <= 0:
+            continue
+        salida.append((vista, 0, min(med.tam, len(vista)), med.fiable))
+    return salida
 
 
 def _toca_malos(malos: "_Malos", fuente, ini: int, n: int) -> bool:
@@ -975,10 +978,10 @@ def _procesar(m, h: _Hallazgo, tam: int, indice: Optional[_Indice], carpeta: Pat
                 mejor = (ruta, escrito, estado, detalle, fecha, fiable, via_cadena)
             else:
                 _borrar(ruta)
-            if estado != OK and not via_cadena:
-                otro = _candidato_cadena(m, h)
-                if otro is not None:
-                    candidatos.append((*otro, True))
+            if mejor[2] == OK:
+                break
+            if not via_cadena:
+                candidatos.extend((*otro, True) for otro in _candidatos_cadena(m, h))
     except BaseException:
         if mejor is not None:
             _borrar(mejor[0])

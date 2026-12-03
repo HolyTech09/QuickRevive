@@ -1003,7 +1003,9 @@ def crear_imagen(disco: Disco, salida: Path, progreso: ProgresoCb = sin_progreso
         else:
             raise FileExistsError(f"Ya existe un archivo con ese nombre y no se va a sobrescribir: {salida}")
     reanudada = mapa is not None
-    unidad = os.path.splitdrive(os.path.abspath(salida))[0].upper()
+    # realpath (como seguridad.py): una unidad de «subst», un enlace o una unión que lleven a la
+    # tarjeta cuentan como la tarjeta
+    unidad = os.path.splitdrive(os.path.realpath(salida))[0].upper()
     if unidad and unidad in {x.upper() for x in disco.letras}:
         raise ValueError("La copia no se puede guardar en el mismo disco que se quiere rescatar. "
                          "Elige una carpeta de otro disco.")

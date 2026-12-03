@@ -415,8 +415,11 @@ hardware exacto de los tiempos anteriores.
   `<img>.log`, que `recuperar` lee para degradar a PARCIAL. Un patrón reconocible en la propia
   imagen sería redundante con el registro, pero más robusto si este se pierde.
 - **`Volumen.enlace_sospechoso`** (salto de la FAT que difiere en un bit de $c+1$ y apunta a una
-  cadena huérfana) está implementado y probado (`test_enlace_sospechoso_bit_volteado…`), pero
-  `recuperacion.py` **no lo usa** todavía.
+  cadena huérfana) estaba implementado y probado (`test_enlace_sospechoso_bit_volteado…`), pero
+  `recuperacion.py` no lo usaba; se descubrió al escribir este artículo. Ahora es la tercera
+  hipótesis de `_procesar`: si ni la lectura seguida ni la cadena tal cual sacan el archivo, se
+  prueba `Volumen.cadena_corregida`, que sigue por el cluster consecutivo en esos enlaces
+  (`test_archivo_fragmentado_con_un_bit_volteado_en_la_fat`, que fallaba antes).
 - **Variantes disponibles:** `recuperar(tipos=…)` (filtro, que informa de lo omitido);
   `_efimero` (validar sin ocupar disco); `crear_imagen(reintentos=R, limite_lectura_s=τ,
   conservar_al_cancelar=…)`.
@@ -431,7 +434,8 @@ hardware exacto de los tiempos anteriores.
   se detecta: no hay verificación de integridad por sector.
 - **Constantes sin calibrar:** $\tau = 5$ s, el umbral de 8 y 64 fallos, el factor 4 de
   `_LENTITUD_ZONA_DANADA` y los topes por tipo se eligieron a mano.
-- **Fragmentación:** solo se reúne un archivo fragmentado si la cadena FAT es correcta. Con la
+- **Fragmentación:** solo se reúne un archivo fragmentado si la cadena FAT es correcta o tiene
+  enlaces con un solo bit volteado. Con la
   FAT perdida, un JPEG partido queda PARCIAL (la parte de arriba) y no se reensambla.
 - **Validadores:** OK depende de Pillow y ffmpeg. En video que no es MJPEG, el recuento de
   cuadros dañados es aproximado y por lo bajo (`docs/DISENO.md`). CR3 no tiene validador.
@@ -459,8 +463,8 @@ hardware exacto de los tiempos anteriores.
    $\sum c_{ij}x_{ij} + \lambda\cdot\#\text{sin asignar}$. Es el problema de $k$ caminos
    disjuntos en vértices de Pal y Memon, resuelto de forma exacta en lugar de voraz. El modelo
    completo está en el artículo 7.
-4. Conectar `enlace_sospechoso` como tercera hipótesis en `_procesar`, e inferir el tamaño del
-   cluster por MCD cuando no haya un arranque legible.
+4. Inferir el tamaño del cluster por MCD cuando no haya un arranque legible. (Conectar
+   `enlace_sospechoso` ya está hecho, §7.)
 5. **Banco de pruebas comparativo** con PhotoRec sobre imágenes con fragmentación y sectores
    malos sintéticos, con precisión, exhaustividad y tiempo.
 

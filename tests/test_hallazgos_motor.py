@@ -6,6 +6,7 @@ Todo es sintetico y pequeno; nada toca discos reales.
 from __future__ import annotations
 
 import errno
+import os
 import io
 import random
 import struct
@@ -475,6 +476,26 @@ class _Tarjeta:
 
     def close(self):
         pass
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="subst es de Windows")
+def test_crear_imagen_no_escribe_en_la_tarjeta_por_otra_letra(tmp_path):
+    """Una letra de «subst» que lleva a la tarjeta es la tarjeta: la copia no se guarda ahí."""
+    import string
+    import subprocess
+    usadas = set(os.listdrives()) if hasattr(os, "listdrives") else set()
+    libre = next((f"{x}:" for x in reversed(string.ascii_uppercase[3:])
+                  if f"{x}:\\" not in usadas and not os.path.exists(f"{x}:\\")), None)
+    if libre is None or subprocess.run(["subst", libre, str(tmp_path)], capture_output=True).returncode:
+        pytest.skip("no hay letra libre para subst")
+    try:
+        unidad_real = os.path.splitdrive(str(tmp_path))[0]
+        disco = Disco(numero=9, nombre="Tarjeta", tam=1024 * 1024, letras=[unidad_real], removible=True)
+        with pytest.raises(ValueError, match="mismo disco"):
+            discos.crear_imagen(disco, Path(libre + "\\copia.img"))
+        assert not (tmp_path / "copia.img").exists()
+    finally:
+        subprocess.run(["subst", libre, "/d"], capture_output=True)
 
 
 def test_crear_imagen_aborta_si_la_tarjeta_se_desconecta(tmp_path, monkeypatch):

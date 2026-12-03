@@ -260,6 +260,11 @@ class Api:
 
     # ------------------------------------------------------------ trabajos
     def ocupado(self) -> bool:
+        with self._cerrojo:
+            return self._ocupado()
+
+    def _ocupado(self) -> bool:
+        """Con el cerrojo ya tomado."""
         return any(not c.cancel.cancelado and getattr(c, "principal", True) and getattr(c, "vivo", False)
                    for c in self._trabajos.values())
 
@@ -267,16 +272,20 @@ class Api:
         """clase: recuperar | reparar | convertir | mejorar | revisar. Devuelve {ok, trabajo} o {ok: False, mensaje}."""
         datos = datos or {}
         principal = clase != "revisar"
+        en_curso = {"ok": False, "mensaje": "Ya hay un trabajo en curso. Espera a que termine o cancélalo."}
         if principal and self.ocupado():
-            return {"ok": False, "mensaje": "Ya hay un trabajo en curso. Espera a que termine o cancélalo."}
+            return en_curso
         funcion, raiz = self._preparar(clase, datos)
+        # comprobar y apuntar en un solo paso: dos clics casi a la vez no lanzan dos trabajos
         with self._cerrojo:
+            if principal and self._ocupado():
+                return en_curso
             self._cuenta += 1
             ident = f"{clase}-{self._cuenta}"
-        ctx = ContextoWeb(ident, self._avisar)
-        ctx.principal = principal
-        ctx.vivo = True
-        self._trabajos[ident] = ctx
+            ctx = ContextoWeb(ident, self._avisar)
+            ctx.principal = principal
+            ctx.vivo = True
+            self._trabajos[ident] = ctx
 
         def correr() -> None:
             try:
@@ -294,7 +303,9 @@ class Api:
                 ctx._evento("fin", valor=_a_json(valor), notas=ctx.notas, resumen=self._resumen(ctx, raiz),
                             segundos=time.monotonic() - ctx.inicio)
             finally:
-                ctx.vivo = False
+                with self._cerrojo:
+                    ctx.vivo = False
+                    self._trabajos.pop(ident, None)     # terminado: ya no hay nada que cancelar
                 if principal and getattr(ctx, "final", None):
                     try:      # trabajo largo y ventana en segundo plano: aviso de Windows
                         aviso_windows.al_terminar(clase, ctx.final, time.monotonic() - ctx.inicio)
@@ -339,7 +350,9 @@ class Api:
 
     def cancelar(self, ident: str = "") -> bool:
         hechos = False
-        for k, c in self._trabajos.items():
+        with self._cerrojo:
+            lista = list(self._trabajos.items())     # otro hilo puede apuntar o quitar uno a la vez
+        for k, c in lista:
             if not ident or k == ident:
                 c.cancel.cancelar()
                 hechos = True

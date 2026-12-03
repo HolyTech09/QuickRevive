@@ -608,6 +608,25 @@ def test_archivo_fragmentado_con_fat_buena(tmp_path):
     assert d["MEDIO.PNG"].salida.read_bytes() == png and d["MEDIO.PNG"].estado == OK
 
 
+def test_archivo_fragmentado_con_un_bit_volteado_en_la_fat(tmp_path):
+    """Foto en dos trozos y, además, un enlace de su cadena con un bit volteado (igual en
+    FAT1 y FAT2): ni la lectura seguida ni la cadena tal cual la sacan; la cadena
+    corregida con `enlace_sospechoso` sí."""
+    v = ImagenFat("FAT32", 3000)
+    foto = hacer_jpeg(52, 240, 180)
+    png = hacer_png(53)
+    n = -(-len(foto) // 512)
+    n_png = -(-len(png) // 512)
+    resto = list(range(20 + n_png + 5, 20 + n_png + 5 + n - 10))
+    v.archivo("PARTIDA.JPG", foto, clusters=list(range(10, 20)) + resto)
+    v.archivo("MEDIO.PNG", png, clusters=list(range(20, 20 + n_png)))
+    v.fat[resto[3]] = resto[4] ^ 0x400          # el salto apunta a un cluster vacío
+    res = recuperar(guardar(tmp_path, v.bytes()), tmp_path / "sal")
+    d = por_nombre(res)
+    assert d["PARTIDA.JPG"].salida.read_bytes() == foto
+    assert d["PARTIDA.JPG"].estado == OK and "trozos" in d["PARTIDA.JPG"].detalle
+
+
 def test_jpeg_falso_dentro_de_un_avi(tmp_path):
     dentro = hacer_jpeg(60, 80, 60)
     avi = hacer_avi_falso(dentro, cluster=512)

@@ -445,20 +445,24 @@ Pruebas por pregunta:
 
 ### 6.2 Red flags (observadas en el código, sin prueba que las ejercite)
 
-- **Carrera al empezar.** En `Api.empezar`, la comprobación `ocupado()` y el alta en
-  `self._trabajos` no están bajo `_cerrojo`. pywebview ejecuta cada llamada en su propio hilo,
-  así que dos llamadas casi simultáneas podrían arrancar dos trabajos pesados. La interfaz
-  probablemente lo evita al deshabilitar el botón, pero eso no se verificó.
-- **Recorrido sin protección.** `Api.cancelar` recorre `self._trabajos.items()` mientras otro
-  hilo puede insertar en el diccionario. Eso podría lanzar `RuntimeError: dictionary changed
-  size during iteration`. Además, `_trabajos` nunca se limpia y cada `ContextoWeb` retiene sus
-  `resultados`.
-- **Dos criterios de unidad.** `discos.crear_imagen` compara la unidad de salida con
-  `os.path.abspath`, mientras que `seguridad.unidad_de` usa `realpath`. Una carpeta dentro de un
-  punto de montaje o de un `subst` podría escapar a la primera comprobación.
-- **Aserción tautológica.** En `test_convertir_avisa_cada_resultado_y_el_final`, la línea
-  `assert origen.read_bytes() == origen.read_bytes()` no comprueba nada: compara el archivo
-  consigo mismo. Para verificar I1 haría falta guardar los bytes antes del trabajo.
+Las cuatro primeras se encontraron al escribir este artículo y **ya están corregidas**, cada una
+con una prueba que fallaba antes del arreglo. Se dejan aquí como lección.
+
+- **Carrera al empezar (corregida).** En `Api.empezar`, la comprobación `ocupado()` y el alta en
+  `self._trabajos` no estaban bajo `_cerrojo`. pywebview ejecuta cada llamada en su propio hilo,
+  así que dos llamadas casi simultáneas podían arrancar dos trabajos pesados. Ahora se comprueba
+  y se apunta dentro del cerrojo (`test_dos_clics_a_la_vez_no_lanzan_dos_trabajos`).
+- **Recorrido sin protección (corregido).** `Api.cancelar` recorría `self._trabajos.items()`
+  mientras otro hilo podía insertar en el diccionario, y `_trabajos` nunca se limpiaba. Ahora se
+  copia bajo el cerrojo y cada trabajo se retira al terminar
+  (`test_los_trabajos_terminados_no_se_acumulan`).
+- **Dos criterios de unidad (corregido).** `discos.crear_imagen` comparaba la unidad de salida
+  con `os.path.abspath`, mientras que `seguridad.unidad_de` usa `realpath`. Una letra de `subst`
+  que llevaba a la tarjeta escapaba a la comprobación. Ahora usa `realpath`
+  (`test_crear_imagen_no_escribe_en_la_tarjeta_por_otra_letra`).
+- **Aserción tautológica (corregida).** En `test_convertir_avisa_cada_resultado_y_el_final`, la
+  línea `assert origen.read_bytes() == origen.read_bytes()` comparaba el archivo consigo mismo.
+  Ahora compara con los bytes guardados antes del trabajo.
 - **Hijos elevados.** `Api.abrir` llama a `os.startfile` desde un proceso elevado, así que el
   visor que se abra probablemente hereda la elevación. Es una inferencia, no se midió.
 - **Paquetes arrastrados.** `build/dist` incluye `cryptography`, `yaml` y `psutil`, que la
@@ -506,8 +510,8 @@ Pruebas por pregunta:
 
 - **Ventana real.** Las pruebas de interfaz no abren la ventana. Fallos de WebView2, de
   `evaluate_js` o de la UIPI real quedan fuera.
-- **Concurrencia.** Las pruebas de concurrencia son deterministas y de un solo usuario. Las
-  carreras de §6.2 no se ejercitan.
+- **Concurrencia.** Salvo la prueba de dos clics simultáneos (§6.2), las pruebas de concurrencia
+  son deterministas y de un solo usuario.
 - **Un solo entorno.** Las cifras de tamaño son de una compilación local en un equipo con
   Windows 11 y Python 3.14.7, y pueden cambiar con otras versiones de onnxruntime o pywebview.
 - **Afirmaciones de commit.** Lo relativo a los antivirus se apoya en el mensaje de un commit y
@@ -517,15 +521,11 @@ Pruebas por pregunta:
 
 ## 8. Trabajo futuro
 
-1. Proteger `Api.empezar` y `Api.cancelar` con `_cerrojo` (o copiar el diccionario antes de
-   recorrerlo), retirar los contextos terminados y añadir una prueba con dos `empezar`
-   simultáneos.
-2. Arreglar la aserción tautológica: guardar el hash del original antes del trabajo y
-   compararlo después.
-3. Unificar el criterio de unidad: que `discos.crear_imagen` use `seguridad.unidad_de`.
-4. Integrar en un guion de entrega la compilación, `--autoprueba`, el escaneo de Defender y la
+1. ~~Proteger `Api.empezar` y `Api.cancelar` con `_cerrojo`, arreglar la aserción tautológica y
+   unificar el criterio de unidad~~: hecho (§6.2).
+2. Integrar en un guion de entrega la compilación, `--autoprueba`, el escaneo de Defender y la
    comprobación de la firma, y guardar el informe como artefacto.
-5. Firmar el ejecutable y el instalador.
+3. Firmar el ejecutable y el instalador.
 6. Medir el arranque en frío y el coste de los eventos de progreso. Revisar las dependencias
    transitivas de `build/dist`.
 7. Estudiar el ayudante elevado (§6.5) para recuperar arrastrar y soltar.
