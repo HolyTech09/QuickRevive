@@ -1,0 +1,17 @@
+# Datos personales y resultados (gigas de fotos, videos y copias de tarjetas)
+imagen/
+recuperado/
+reparado/
+*.img
+*.h264
+
+# Lo que se genera al compilar
+build/
+interfaz/node_modules/
+recuperador/web/estatico/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Ajustes locales de Claude Code
+.claude/settings.local.json

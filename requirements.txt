@@ -1,0 +1,7 @@
+pywebview>=6.0          # la ventana (usa Microsoft Edge WebView2, que trae Windows)
+Pillow>=10.0
+imageio-ffmpeg>=0.5
+onnxruntime-directml>=1.20   # modos de inteligencia artificial de «Mejorar» (tarjeta gráfica); o onnxruntime, solo procesador
+pytest>=8.0
+# Solo para hacer el ejecutable (empaquetado/Recuperador.spec):
+pyinstaller>=6.0
