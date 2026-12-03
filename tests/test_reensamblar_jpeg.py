@@ -14,12 +14,13 @@ sys.path.insert(0, str(RAIZ))
 
 from recuperador.core import reensamblar_jpeg as rj  # noqa: E402
 from recuperador.core.recuperacion import recuperar  # noqa: E402
-from recuperador.core.tipos import OK  # noqa: E402
+from recuperador.core.tipos import OK, PARCIAL  # noqa: E402
 from tests.test_recuperacion import ImagenFat, guardar, hacer_exif, hacer_jpeg  # noqa: E402
 
 
 def foto_rst(semilla: int, ancho: int = 320, alto: int = 240, filas: int = 1, exif: bytes | None = None) -> bytes:
-    """Foto sintética con degradado, ondas y grano, con un RST cada `filas` filas de MCU."""
+    """Foto sintética con degradado, ondas y grano, con un RST cada `filas` filas de MCU
+    (sin marcas de reinicio si `filas` es 0)."""
     rng = np.random.default_rng(semilla)
     y, x = np.mgrid[0:alto, 0:ancho] / max(ancho, alto)
     f = rng.uniform(3, 12, 3)
@@ -27,7 +28,9 @@ def foto_rst(semilla: int, ancho: int = 320, alto: int = 240, filas: int = 1, ex
     img = np.clip((rgb * 0.4 + 0.5 + rng.normal(0, 0.05, rgb.shape)) * 255, 0, 255).astype(np.uint8)
     b = io.BytesIO()
     extra = {"exif": exif} if exif else {}
-    Image.fromarray(img).save(b, "JPEG", quality=90, restart_marker_rows=filas, **extra)
+    if filas:
+        extra["restart_marker_rows"] = filas
+    Image.fromarray(img).save(b, "JPEG", quality=90, **extra)
     return b.getvalue()
 
 
@@ -116,15 +119,36 @@ def test_intervalo_menor_que_una_fila(tmp_path):
     assert sorted(r.salida.read_bytes() for r in salidas) == sorted(fotos)
 
 
-def test_sin_marcas_de_reinicio_no_se_inventa_nada(tmp_path):
-    """Sin RST no se puede reunir por contenido: la foto se queda como estaba (no OK)."""
-    fotos = [hacer_jpeg(s, 320, 240) for s in (10, 11)]
-    v = tarjeta_formateada(fotos, cortes=1, semilla=7)
+def test_sin_marcas_de_reinicio_se_reunen_con_el_metodo_secuencial(tmp_path):
+    """Sin RST no hay uniones sueltas que probar: se decodifica el prefijo real más cada
+    candidato (libjpeg a 1/8) y se elige con el que la imagen sigue sin salto."""
+    fotos = [foto_rst(s, 640, 480, filas=0) for s in (10, 11, 12)]
+    assert all(rj.leer_cabecera(f).reinicio == 0 for f in fotos)
+    v = tarjeta_formateada(fotos, cortes=2, semilla=7)
     informe: dict = {}
     res = recuperar(guardar(tmp_path, v.bytes()), tmp_path / "sal", informe=informe)
+    # salen enteras, pero PARCIAL: sin RST nada confirma cada unión (dos disparos de la
+    # misma escena empalman sin salto), así que se avisa en vez de darlas por buenas
+    reunidas = [r for r in res if r.estado == PARCIAL and r.salida is not None and "trozos" in r.detalle]
+    assert sorted(r.salida.read_bytes() for r in reunidas) == sorted(fotos)
+    assert informe["reunidas_sin_confirmar"] == 3
     assert informe["reunidas_por_contenido"] == 0
-    assert not any(r.estado == OK and r.salida is not None and r.salida.read_bytes() in fotos
-                   and "trozos" in r.detalle for r in res)
+
+
+def test_secuencial_no_da_por_buena_una_foto_distinta(tmp_path):
+    """Con trozos que faltan (sobrescritos), lo que no se puede reunir no sale como OK."""
+    fotos = [foto_rst(s, 640, 480, filas=0) for s in (20, 21)]
+    v = tarjeta_formateada(fotos, cortes=2, semilla=9)
+    # se borra un trozo del medio de cada foto: no hay camino verdadero completo
+    for i, d in enumerate(fotos):
+        medio = d[len(d) // 2: len(d) // 2 + 64]
+        p = bytes(v.datos).find(medio)
+        c0 = p - p % v.cs
+        v.datos[c0: c0 + v.cs] = bytes(v.cs)
+    res = recuperar(guardar(tmp_path, v.bytes()), tmp_path / "sal")
+    for r in res:
+        if r.estado == OK and r.salida is not None:
+            assert r.salida.read_bytes() in fotos
 
 
 def test_escanear_descarta_lo_que_no_es_una_foto():
@@ -161,3 +185,36 @@ def test_medir_no_se_salta_la_cabecera_de_otra_foto(tmp_path):
     res = recuperar(guardar(tmp_path, v.bytes()), tmp_path / "sal")
     salidas = [r for r in res if r.salida is not None and r.estado == OK]
     assert sorted(r.salida.read_bytes() for r in salidas) == sorted(fotos)
+
+
+def _reunir_tarjeta(tmp_path, semilla: int, filas: int, spc: int):
+    """(fotos idénticas, OK que no son ninguna foto) de 4 fotos iguales de tamaño y tablas.
+    Cuentan como idénticas también las que salen PARCIAL por no poder confirmarse."""
+    fotos = [foto_rst(semilla * 10 + k, filas=filas) for k in range(4)]
+    v = tarjeta_formateada(fotos, cortes=3, semilla=semilla, spc=spc)
+    t = tmp_path / f"t{semilla}_{filas}_{spc}"
+    t.mkdir()
+    res = recuperar(guardar(t, v.bytes()), t / "sal")
+    ok = [r.salida.read_bytes() for r in res if r.estado == OK and r.salida is not None]
+    todas = [r.salida.read_bytes() for r in res if r.salida is not None]
+    return sum(f in todas for f in fotos), sum(b not in fotos for b in ok)
+
+
+def test_trozos_que_empiezan_sin_marcador(tmp_path):
+    """Clusters de 512 B con un RST por fila (~2 KB): casi todos los trozos empiezan en un
+    cluster sin ningún marcador. Antes no se reunía ninguna; ahora la mayoría."""
+    buenas = falsas = 0
+    for s in (1, 2, 3, 4):
+        b, f = _reunir_tarjeta(tmp_path, s, 1, 1)
+        buenas += b
+        falsas += f
+    assert falsas == 0
+    assert buenas >= 6
+
+
+def test_fotos_con_las_mismas_tablas_no_dan_ok_falsas(tmp_path):
+    """Con el mismo tamaño y tablas, la cola de una foto seguida del trozo de otra decodifica
+    exacto (el Huffman se resincroniza): estos casos daban fotos «OK» mezcladas."""
+    for s in (1, 4, 8, 9):
+        _b, f = _reunir_tarjeta(tmp_path, s, 2, 4)
+        assert f == 0, s

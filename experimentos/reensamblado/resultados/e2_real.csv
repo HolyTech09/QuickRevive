@@ -1,0 +1,5 @@
+cluster_kb,p,semilla,fotos,identicas_pct,distintas,sin_reunir,seg,decodificaciones,candidatos,origen
+32,0.05,1,10,0.0,1,9,260.6,23062,600,tarjeta real
+32,0.2,1,10,0.0,0,10,553.7,47037,600,tarjeta real
+32,0.05,2,10,10.0,0,9,222.2,24404,600,tarjeta real
+32,0.2,2,10,0.0,1,9,1116.7,87062,600,tarjeta real

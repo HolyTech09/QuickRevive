@@ -14,7 +14,8 @@ repositorio, y aprender también de los caminos que no funcionaron.
 | 4 | [Mejora de video y foto](04_mejora_de_video_y_foto.md) | Clásico, Real-ESRGAN y RealBasicVSR: calidad, tiempo y textura |
 | 5 | [Agudos para sonido de 8 kHz](05_extension_de_banda_de_audio.md) | Réplica de banda por cuadros frente a excitador armónico |
 | 6 | [Ingeniería de la aplicación](06_ingenieria_de_la_aplicacion.md) | Interfaz web local, trabajos, empaquetado, antivirus y lecciones |
-| 7 | [Agenda de investigación con optimización](07_agenda_optimizacion_gurobi.md) | Problemas como programación entera (Gurobi); E1 hecho: reensamblado de JPEG fragmentados |
+| 7 | [Agenda de investigación con optimización](07_agenda_optimizacion_gurobi.md) | Problemas como programación entera (Gurobi); hechos E1 (reensamblado de JPEG) y E3 (segmentación del `mdat`) |
+| 8 | [Reensamblado sin marcas que aten los trozos](08_reensamblado_sin_marcas.md) | Trozos que empiezan sin marcador, fotos sin RST (método secuencial) y verificación de empalmes |
 
 ## Formato de cada artículo
 

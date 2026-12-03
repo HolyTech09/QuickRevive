@@ -133,7 +133,9 @@ def recuperar(imagen: Path, carpeta_salida: Path, progreso: ProgresoCb = sin_pro
       rescatadas de fotos dañadas, "cabeceras_arregladas": fotos cuyo inicio dañado
       se rehizo solo, con sus piezas o con la cabecera de otra foto de la tarjeta,
       "reunidas_por_contenido": fotos JPEG en trozos separados que se reunieron por su
-      contenido, sin el indice de la tarjeta (ver reensamblar_jpeg),
+      contenido, sin el indice de la tarjeta (ver reensamblar_jpeg), verificadas (OK),
+      "reunidas_sin_confirmar": las reunidas sin marcas de reinicio que confirmen cada
+      union (metodo secuencial): salen PARCIAL con un aviso,
       "perdidos_en_zonas_ilegibles": archivos que el indice de la tarjeta nombra pero
       cuyo comienzo cayo en una zona ilegible; salen como FALLO, sin archivo, con
       `origen` = "cluster N/<nombre original>").
@@ -157,7 +159,7 @@ def recuperar(imagen: Path, carpeta_salida: Path, progreso: ProgresoCb = sin_pro
         informe = {}
     informe.update(omitidos=0, omitidos_por_tipo={}, en_zonas_ilegibles=0,
                    vistas_previas=0, cabeceras_arregladas=0, perdidos_en_zonas_ilegibles=0,
-                   reunidas_por_contenido=0)
+                   reunidas_por_contenido=0, reunidas_sin_confirmar=0)
     if imagen.stat().st_size == 0:
         return []
     if sectores_malos is None:
@@ -882,7 +884,8 @@ def _guardar_vista(carpeta: Path, nombre: str, vista, h: _Hallazgo, usados: set[
 
 def _cabecera_reunible(m, h: _Hallazgo):
     """Cabecera leida (reensamblar_jpeg.Cabecera) si la foto se puede intentar reunir por
-    su contenido: JPEG secuencial con marcas de reinicio, en un volumen con clusters."""
+    su contenido: JPEG secuencial (no progresivo) en un volumen con clusters. Con marcas de
+    reinicio se reune con la voraz; sin ellas, con el metodo secuencial."""
     if h.zona.vol is None:
         return None
     from . import reensamblar_jpeg as rj
@@ -890,7 +893,28 @@ def _cabecera_reunible(m, h: _Hallazgo):
         cab = rj.leer_cabecera(m[h.offset: min(h.offset + (1 << 20), h.zona.fin)])
     except (rj.Invalido, IndexError, ValueError):
         return None
-    return cab if cab.reinicio > 0 else None
+    return cab
+
+
+def _ver_octavo(datos: bytes):
+    """Luminancia a 1/8 (modo borrador de libjpeg: solo los DC), tolerando que falte el
+    final. None si no se puede decodificar."""
+    if Image is None:
+        return None
+    import io
+    import numpy as np
+    with _CANDADO_PILLOW:
+        previo = ImageFile.LOAD_TRUNCATED_IMAGES
+        ImageFile.LOAD_TRUNCATED_IMAGES = True
+        try:
+            with Image.open(io.BytesIO(datos)) as im:
+                im.draft("L", (max(1, im.width // 8), max(1, im.height // 8)))
+                im.load()
+                return np.asarray(im.convert("L"))
+        except Exception:     # noqa: BLE001 - datos que no encajan: candidato descartado
+            return None
+        finally:
+            ImageFile.LOAD_TRUNCATED_IMAGES = previo
 
 
 def _huecos(vol: Volumen, apartados: list[tuple[int, int]]):
@@ -953,27 +977,36 @@ def _reunir(m, hallados: list[_Hallazgo], por_reunir: list, ocupa: dict, indices
                                                            f"Reuniendo fotos separadas en trozos… {msg}"))
         if not r.indexar(recorrer(), vistazo):
             continue
-        for res in r.reensamblar(fotos):
-            cancel.comprobar()
-            bloque, h, _tam, r0, extras, _cab = lista[res.clave]
-            vista = VistaCadena(m, vol, res.clusters)
+
+        def aplicar(item, clusters: list[int], tam: int, seguro: bool = True, _vol=vol, _z=z) -> bool:
+            """Escribe y valida la foto reunida; si sale OK sustituye al resultado de antes.
+            `seguro` = False: reunida sin marcas que confirmen cada unión (método secuencial).
+            Dos disparos seguidos de la misma escena se empalman sin ningún salto visible,
+            así que no hay forma de verificarla: sale PARCIAL, avisando, nunca OK."""
+            bloque, h, _tam, r0, extras, cab = item
+            uniones = [k * cs for k in range(1, len(clusters)) if clusters[k] != clusters[k - 1] + 1]
+            if uniones:
+                datos = b"".join(leer(x) for x in clusters)[:tam]
+                if not rj.empalmes_sanos(datos, uniones, _ver_octavo, cab.vmax):
+                    return False           # una unión deja un salto en la imagen: no se da por buena
+            vista = VistaCadena(m, _vol, clusters)
             ruta = ruta_unica(carpeta, f"~rec_{h.numero:08d}.JPG")
-            escrito = _escribir(vista, 0, res.tam, ruta, cancel)
+            escrito = _escribir(vista, 0, tam, ruta, cancel)
             try:
-                estado, detalle, fecha = _validar("JPG", ruta, escrito == res.tam, cancel)
+                estado, detalle, fecha = _validar("JPG", ruta, escrito == tam, cancel)
             except BaseException:
                 _borrar(ruta)
                 raise
             if estado != OK or (malos and _tramos_malos(malos, vista, 0, escrito)):
                 _borrar(ruta)
-                continue
+                return False
             # lo de antes (la foto a medias y su vista previa) ya sobra
             for x in (r0, *extras):
                 if x.salida is not None and x.salida != ruta:
                     _borrar(x.salida)
             informe["vistas_previas"] -= len(extras)
             nombre = r0.salida.name if r0.salida is not None else _elegir_nombre(
-                h, escrito, True, indices.get(id(z)), fecha, usados)
+                h, escrito, True, indices.get(id(_z)), fecha, usados)
             destino = ruta_unica(carpeta, nombre)
             try:
                 ruta.rename(destino)
@@ -981,13 +1014,52 @@ def _reunir(m, hallados: list[_Hallazgo], por_reunir: list, ocupa: dict, indices
                 destino = ruta
             if efimero:
                 _borrar(destino)
-            if res.uniones:
-                detalle += (f" Estaba en {res.uniones + 1} trozos separados y se reunieron por su "
+            trozos = 1 + sum(1 for a, b in zip(clusters, clusters[1:]) if b != a + 1)
+            if not seguro:
+                detalle = (f"La foto abre entera, pero estaba en {trozos} trozos separados y se "
+                           "reunieron por su contenido, sin marcas que confirmen cada unión. Si en "
+                           "la tarjeta había otras fotos de la misma escena, alguna franja puede "
+                           "ser de otra foto: revísala.")
+                bloque.append(ResultadoArchivo(h.origen, destino, "JPG", PARCIAL, detalle, escrito))
+                informe["reunidas_sin_confirmar"] += 1
+                return True
+            if trozos > 1:
+                detalle += (f" Estaba en {trozos} trozos separados y se reunieron por su "
                             "contenido, sin el índice de la tarjeta.")
             else:
                 detalle += " Se completó siguiendo su contenido, sin el índice de la tarjeta."
             bloque.append(ResultadoArchivo(h.origen, destino, "JPG", OK, detalle, escrito))
             informe["reunidas_por_contenido"] += 1
+            return True
+
+        # 1) con marcas de reinicio: voraz Parallel Unique Path (todas a la vez)
+        con_rst = [f for f in fotos if f.cabecera.reinicio > 0]
+        tomados: set[int] = set()
+        for res in (r.reensamblar(con_rst) if con_rst else []):
+            cancel.comprobar()
+            if aplicar(lista[res.clave], res.clusters, res.tam):
+                tomados.update(res.clusters)
+        # 2) las demas (sin RST, o con RST que no salieron): secuencial, una a una, en el
+        #    orden de la tarjeta. Lo ya reunido no se vuelve a usar.
+        sec = rj.Secuencial(r, _ver_octavo, cancel=cancel.comprobar)
+        usados_cl = set(tomados)
+        for f in fotos:
+            usados_cl.update(f.clusters)
+        restantes = [f for f in fotos if not lista[f.clave][0]]
+        for k, f in enumerate(sorted(restantes, key=lambda f: f.clusters[0]), 1):
+            cancel.comprobar()
+            progreso(_FRACCION_GUARDADO, f"Reuniendo fotos separadas en trozos… {k} de {len(restantes)}")
+            usados_cl.difference_update(f.clusters)
+            cam = sec.reunir(f.clusters, f.cabecera.inicio_datos, f.cabecera.reinicio > 0,
+                             usados_cl, f.cabecera.vmax, f.cabecera)
+            usados_cl.update(f.clusters)
+            if cam is None:
+                continue
+            d = b"".join(leer(x) for x in cam)
+            fin = d.find(b"\xff\xd9", f.cabecera.inicio_datos)
+            seguro = all(b == a + 1 for a, b in zip(cam, cam[1:]))
+            if fin < 0 or not aplicar(lista[f.clave], cam, fin + 2, seguro):
+                usados_cl.difference_update(set(cam) - set(f.clusters))
 
 
 def _inicio_danado(m, h: _Hallazgo, tam: int, r: ResultadoArchivo) -> bool:

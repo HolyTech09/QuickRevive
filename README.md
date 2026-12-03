@@ -144,9 +144,11 @@ Mientras trabaja se ve el avance y, cuando ya se puede calcular, cuánto falta m
 - Datos que ya se sobrescribieron (por ejemplo, si se siguió grabando en la tarjeta
   después de borrar) ni tarjetas que Windows ya no detecta o con daño físico.
 - Archivos partidos en trozos separados cuando además el índice está roto: salen
-  parciales o no salen. La excepción son las fotos JPG con marcas de reinicio (muchas
-  cámaras las ponen): esas se reúnen por su contenido, salvo que la tarjeta use clusters
-  más pequeños que el tramo entre dos marcas.
+  parciales o no salen. La excepción son las fotos JPG, que se intentan reunir por su
+  contenido. Si la cámara pone marcas de reinicio, la foto reunida y comprobada sale como
+  completa. Sin ellas se reúne trozo a trozo, pero sale como «Parcial» con un aviso: dos
+  fotos seguidas de la misma escena se pueden confundir y no hay forma de confirmarlo. Con
+  muchos trozos, o con trozos muy lejos unos de otros en la tarjeta, puede quedar a medias.
 - Daños dentro de una foto JPG que sigue teniendo forma de JPG válido: puede salir completa
   con una franja mala. En videos largos solo se comprueban el principio y el final al
   recuperar de tarjeta.

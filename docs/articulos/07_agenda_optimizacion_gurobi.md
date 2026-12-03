@@ -1,6 +1,6 @@
 # Agenda de investigación: problemas de recuperación forense planteados como programación entera
 
-**Serie técnica QuickRevive, artículo 7 (agenda; el experimento E1 ya está hecho, §5; nada de esto está en la aplicación)**
+**Serie técnica QuickRevive, artículo 7 (agenda; hechos E1, §5, y E3, §5.5; la voraz de E1 está en la aplicación, §4.2; Gurobi, no)**
 
 ## Resumen
 
@@ -29,7 +29,10 @@ fragmentación, 3 semillas y clusters de 32, 16 y 8 KB. Resultados:
 La voraz, con este costo, **ya está integrada en QuickRevive** (§4.2): saca el 98–100 % de
 las fotos en las mismas tarjetas, sin Gurobi.
 
-Los otros modelos (M2–M5) siguen siendo una agenda sin resultados.
+E3 (M3, segmentación del `mdat` sin «moov») también se corrió (§5.5). El camino óptimo por
+programación dinámica no pierde ningún cuadro propio; la voraz actual pierde hasta un 2 % con
+restos de otro video. Es un camino en un DAG: tampoco hace falta Gurobi. M2, M4 y M5 siguen
+sin resultados.
 
 **Palabras clave:** carving, reensamblado de fragmentos, MILP, caminos disjuntos, Gurobi,
 restricciones perezosas.
@@ -278,9 +281,12 @@ OK ni el inicio de otro hallazgo, y se reúnen todas las fotos apuntadas a la ve
 | **Conteo de RST dentro de la voraz**: no se acepta una unión que pase de `intervalos − 1` RST, ni un FFD9 antes de tiempo | Es el corte *lazy* por filas de §4.1, aplicado de forma local |
 | **Tablas por foto** (clave de caché = DQT + DHT + SOF + DRI + SOS) | En una tarjeta puede haber fotos de varias cámaras |
 | **Bordes verticales u horizontales** | Si cada intervalo son filas enteras se comparan los bordes de arriba y abajo; si no, el borde derecho de un intervalo con el izquierdo del siguiente |
-| **Clusters sin ningún marcador** se pegan al anterior en el disco (hasta 64) | Sin marcador no hay forma de saber de quién son con este costo |
+| **Clusters sin ningún marcador** se pegan al anterior en el disco (hasta 64) | Sin marcador no hay forma de saber de quién son con este costo. *Ampliado después:* un trozo también puede **empezar** sin marcador ([artículo 8](08_reensamblado_sin_marcas.md), §3.1) |
 | **Topes**: 2000 candidatos por cola (los más cercanos, ¾ hacia delante), 3000 nodos en caché, 600 s en total, un byte de índice por cluster | Memoria y tiempo acotados en una tarjeta de 128 GB |
 | Filtro rápido con los primeros 512 bytes | Cualquier `FF xx` que no sea `FF00`, RST o EOI descarta el cluster; con datos al azar pasa en promedio a los ~260 bytes |
+
+Las fotos **sin** RST, los trozos que empiezan sin marcador y la verificación de empalmes que
+se añadió después están en el [artículo 8](08_reensamblado_sin_marcas.md).
 
 **Nada se marca OK por reunirse.** La foto reunida se escribe y pasa por el mismo validador
 que cualquier otra (Pillow, orden de los RST y segunda opinión de ffmpeg). Solo si sale OK
@@ -392,7 +398,44 @@ Además, con las tarjetas FAT32 «formateadas» de las pruebas (4 fotos de 320×
 foto, basura al azar entre trozos, 12 semillas): con clusters de 4 KB salen **las 48 fotos**
 idénticas. Con clusters de 2 KB y RST cada 2 filas, o con clusters de 512 B, casi ninguna:
 ahí cada intervalo de reinicio ocupa varios clusters y los saltos caen en clusters sin
-marcador. En **ningún caso** salió como OK una foto distinta del original.
+marcador. En **ningún caso** salió como OK una foto distinta del original. *Después:* con
+los trozos que empiezan sin marcador y la verificación de empalmes, el total de esta batería
+pasó de 52 a 98 de 144, sin ninguna OK falsa ([artículo 8](08_reensamblado_sin_marcas.md),
+§5.1).
+
+### 5.5 E3: segmentación del `mdat` (M3)
+
+**Pregunta.** ¿El camino óptimo (programación dinámica) separa mejor el video del resto que
+el recorrido voraz de `reparar_video._Recorredor`, con los mismos candidatos?
+
+**Montaje** ([`experimentos/segmentacion`](../../experimentos/segmentacion/README.md)):
+
+- 4 videos H.264 + AAC de 8 s generados con ffmpeg: con y sin cuadros B, CABAC y CAVLC.
+- La verdad sale de su tabla de muestras.
+- Entre muestras se meten 0, 5, 20 o 40 bloques de 4–64 KB de dos tipos: **aleatorios**, o
+  cortados en un punto cualquiera de **otro video** con los mismos ajustes.
+- 3 semillas por caso.
+
+La programación dinámica maximiza las NAL «encadenadas» (tras cada una empieza otra candidata,
+o lo que `sigue_bien` acepta: sonido o el final). Es un camino más largo en un DAG, `O(n)`.
+
+| Basura | Bloques | Cuadros propios, voraz (peor) | Cuadros propios, PD (peor) | NAL ajenas tomadas, voraz / PD |
+|---|---|---|---|---|
+| aleatoria | 0–40 | 100 % (100) | 100 % (100) | 0 / 0 |
+| otro video | 5 | 99,93 % (99,17) | 100 % (100) | 13,8 / 13,7 |
+| otro video | 20 | 99,72 % (98,33) | 100 % (100) | 55,2 / 54,8 |
+| otro video | 40 | 99,65 % (97,92) | 100 % (100) | 123,2 / 122,7 |
+
+**Lectura.**
+
+- La basura aleatoria no forma NAL plausibles.
+- Con restos de otro video, la voraz a veces toma una NAL ajena que se sale del bloque y se
+  traga el comienzo de un cuadro propio. La PD no pierde ninguno, y las dos tardan
+  milésimas.
+- Ni una ni otra separan los cuadros del otro video. Son NAL válidas con los mismos ajustes, y
+  el problema ahí es de **contenido** (decodificar y medir la continuidad), no de camino.
+- La variante con recursos (regularidad del intercalado) que justificaba Gurobi no hace falta
+  para lo propio. Podría ayudar con lo ajeno, pero no se midió.
 
 ## 6. Discusión
 
@@ -458,11 +501,12 @@ marcador. En **ningún caso** salió como OK una foto distinta del original.
    ninguna fila entera, decodificando desde el RST más cercano. Después, repetir E1 a 8 y 4 KB
    con la licencia completa.
 2. **E1 sin RST**, con una formulación de costo dependiente del camino (generación de columnas).
-3. ~~Integrar en QuickRevive la heurística voraz con este costo.~~ Hecho (§4.2 y §5.4). Lo que
-   queda: los clusters sin ningún marcador (intervalos más largos que un cluster), con un
-   estado de decodificación que se arrastra por el camino.
-4. **El resto de la agenda:** M1 y M2 juntos, E3 con M3, y M4 cuando exista la copia con varias
-   lecturas.
+3. ~~Integrar en QuickRevive la heurística voraz con este costo.~~ Hecho (§4.2 y §5.4).
+   ~~Los clusters sin ningún marcador y las fotos sin RST.~~ Hecho en el
+   [artículo 8](08_reensamblado_sin_marcas.md).
+4. **El resto de la agenda:** M1 y M2 juntos, y M4 cuando exista la copia con varias lecturas.
+   E3 (M3) ya está hecho (§5.5): queda llevar la programación dinámica a `reparar_video` y
+   separar los cuadros de otra grabación por su contenido.
 
 ## Referencias
 

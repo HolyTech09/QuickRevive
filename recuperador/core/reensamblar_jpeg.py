@@ -201,77 +201,88 @@ def decodificar_intervalo(c: Cabecera, datos: bytes, mcus: int) -> np.ndarray:
     de bytes ya quitado. Lanza Invalido si no encaja exacto.
 
     Devuelve la franja de MCU (alto de un MCU x ancho de `mcus` MCU) o, si `mcus` es un
-    múltiplo de la fila, las filas ya apiladas (alto de las filas x ancho de la imagen)."""
+    múltiplo de la fila, las filas ya apiladas (alto de las filas x ancho de la imagen).
+
+    Es el bucle caliente de la voraz: todo en variables locales, sin funciones anidadas ni
+    escrituras sueltas en arrays de numpy (cada una cuesta lo que diez operaciones)."""
     d = datos + b"\xff\xff\xff\xff"
-    nbits = len(datos) * 8
+    nbytes = len(datos)
+    nbits = nbytes * 8
+    lim = nbytes + 1
     pos = 0
-
-    def leer(n: int) -> int:
-        nonlocal pos
-        q = pos >> 3
-        v = ((d[q] << 16) | (d[q + 1] << 8) | d[q + 2]) >> (24 - (pos & 7) - n) & ((1 << n) - 1)
-        pos += n
-        return v
-
-    def simbolo(lut) -> int:
-        nonlocal pos
-        q = pos >> 3
-        if q > len(datos) + 1:
-            raise Invalido("se acabaron los bytes")
-        v = lut[((d[q] << 16) | (d[q + 1] << 8) | d[q + 2]) >> (8 - (pos & 7)) & 0xFFFF]
-        if not v:
-            raise Invalido("código Huffman inexistente")
-        pos += v >> 8
-        return v & 0xFF
-
     comp_y = c.comps[0]
     _, hy, vy, tqy, _, _ = comp_y
-    bloques_y = np.zeros((mcus * hy * vy, 64))
+    plan = []                    # por bloque del MCU: (tabla DC, tabla AC, es Y)
+    for (cid, h, v, _tq, td, ta) in c.comps:
+        for _b in range(h * v):
+            plan.append((c.dc[td], c.ac[ta], cid == comp_y[0]))
+    n_y = mcus * hy * vy
+    dcs = [0] * n_y
+    acs_i: list[int] = []        # (bloque * 64 + k) de los AC de Y
+    acs_v: list[int] = []
     by = 0
     for _ in range(mcus):
-        for (cid, h, v, _tq, td, ta) in c.comps:
-            dct, act = c.dc[td], c.ac[ta]
-            es_y = cid == comp_y[0]
-            for _b in range(h * v):
-                s = simbolo(dct)
+        for dct, act, es_y in plan:
+            q = pos >> 3
+            if q > lim:
+                raise Invalido("se acabaron los bytes")
+            v = dct[((d[q] << 16) | (d[q + 1] << 8) | d[q + 2]) >> (8 - (pos & 7)) & 0xFFFF]
+            if not v:
+                raise Invalido("código Huffman inexistente")
+            pos += v >> 8
+            s = v & 0xFF
+            if s:
                 if s > 11:
                     raise Invalido("DC fuera de rango")
-                if s:
-                    x = leer(s)
-                    dif = x if x >= (1 << (s - 1)) else x - (1 << s) + 1
-                else:
-                    dif = 0
-                coef = bloques_y[by] if es_y else None
+                q = pos >> 3
+                x = ((d[q] << 16) | (d[q + 1] << 8) | d[q + 2]) >> (24 - (pos & 7) - s) & ((1 << s) - 1)
+                pos += s
                 if es_y:
-                    coef[0] = dif     # se acumula después (predicción DC)
-                k = 1
-                while k < 64:
-                    rs = simbolo(act)
-                    r, s = rs >> 4, rs & 15
-                    if s == 0:
-                        if r == 15:
-                            k += 16
-                            if k > 63:
-                                raise Invalido("ZRL fuera del bloque")
-                            continue
-                        break
-                    k += r
-                    if k > 63:
-                        raise Invalido("coeficiente fuera del bloque")
-                    x = leer(s)
-                    if es_y:
-                        coef[k] = x if x >= (1 << (s - 1)) else x - (1 << s) + 1
-                    k += 1
+                    dcs[by] = x if x >= (1 << (s - 1)) else x - (1 << s) + 1
+            k = 1
+            base = by * 64
+            while k < 64:
+                q = pos >> 3
+                if q > lim:
+                    raise Invalido("se acabaron los bytes")
+                v = act[((d[q] << 16) | (d[q + 1] << 8) | d[q + 2]) >> (8 - (pos & 7)) & 0xFFFF]
+                if not v:
+                    raise Invalido("código Huffman inexistente")
+                pos += v >> 8
+                s = v & 15
+                if s == 0:
+                    if (v & 0xFF) >> 4 == 15:
+                        k += 16
+                        if k > 63:
+                            raise Invalido("ZRL fuera del bloque")
+                        continue
+                    break
+                k += (v & 0xFF) >> 4
+                if k > 63:
+                    raise Invalido("coeficiente fuera del bloque")
+                q = pos >> 3
+                x = ((d[q] << 16) | (d[q + 1] << 8) | d[q + 2]) >> (24 - (pos & 7) - s) & ((1 << s) - 1)
+                pos += s
                 if es_y:
-                    by += 1
+                    acs_i.append(base + k)
+                    acs_v.append(x if x >= (1 << (s - 1)) else x - (1 << s) + 1)
+                k += 1
+            if es_y:
+                by += 1
         if pos > nbits:
             raise Invalido("se acabaron los bytes")
     resto = nbits - pos
     if resto < 0 or resto >= 8:
         raise Invalido("no termina en el último byte")
-    if resto and leer(resto) != (1 << resto) - 1:
-        raise Invalido("relleno final distinto de unos")
-    bloques_y[:, 0] = np.cumsum(bloques_y[:, 0])
+    if resto:
+        q = pos >> 3
+        if ((d[q] << 8) | d[q + 1]) >> (16 - (pos & 7) - resto) & ((1 << resto) - 1) != (1 << resto) - 1:
+            raise Invalido("relleno final distinto de unos")
+    bloques_y = np.zeros(n_y * 64)
+    if acs_i:
+        bloques_y[np.array(acs_i)] = acs_v
+    bloques_y = bloques_y.reshape(n_y, 64)
+    bloques_y[:, 0] = np.cumsum(dcs)
     coef = bloques_y * c.cuant[tqy]                        # aún en zigzag
     nat = np.zeros_like(coef)
     nat[:, _ZIGZAG] = coef
@@ -330,17 +341,28 @@ class _Nodo:
     cola: bytes = b""                 # bytes después del último RST
     num_fin: int = -1
     n_rst: int = 0                    # marcas RST de la foto dentro del nodo
-    ini_borde: Optional[np.ndarray] = None   # borde de entrada del primer intervalo entero
-    fin_borde: Optional[np.ndarray] = None   # borde de salida del último intervalo entero
+    ini_borde: Optional[tuple] = None   # borde de entrada del primer intervalo entero (_bordes)
+    fin_borde: Optional[tuple] = None   # borde de salida del último intervalo entero
     tam_tipico: int = 0
     bytes_fin: int = 0                # bytes útiles del último cluster (hasta FFD9 incluido)
 
 
-def _bordes(c: Cabecera, f: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """(borde de entrada, borde de salida) de un intervalo decodificado."""
-    if c.vertical:
-        return f[0], f[-1]
-    return f[:, 0], f[:, -1]
+def _bordes(c: Cabecera, f: np.ndarray) -> tuple[tuple, tuple]:
+    """(borde de entrada, borde de salida) de un intervalo decodificado. Cada borde es
+    (línea de píxeles, medias de los bloques de 8x8 que la tocan): la línea compara píxel a
+    píxel; las medias quitan el grano, que en una foto con ruido tapa un empalme falso."""
+    if not c.vertical:
+        f = f.T
+    w = f.shape[1] // 8 * 8
+    def blq(banda):
+        return banda[:, :w].reshape(banda.shape[0], -1, 8).mean(axis=(0, 2)).astype(np.float32)
+    return ((f[0].astype(np.float32), blq(f[:8])), (f[-1].astype(np.float32), blq(f[-8:])))
+
+
+def _dif(x: tuple, y: tuple) -> tuple[float, float]:
+    """(diferencia media de las líneas, diferencia media de los bloques)."""
+    v = np.abs(x[1] - y[1])
+    return float(np.abs(x[0] - y[0]).mean()), (float(v.mean()), float(np.percentile(v, 90)), float(v.max()))
 
 
 def _analizar(c: Cabecera, datos: bytes, ini: int, es_cab: bool, clusters: list[int],
@@ -377,9 +399,9 @@ def _analizar(c: Cabecera, datos: bytes, ini: int, es_cab: bool, clusters: list[
         f0 = franja(*enteras[0])
         f1 = f0 if len(enteras) == 1 else franja(*enteras[-1])
         if f0 is not None:
-            n.ini_borde = _bordes(c, f0)[0].astype(np.float32)
+            n.ini_borde = _bordes(c, f0)[0]
         if f1 is not None:
-            n.fin_borde = _bordes(c, f1)[1].astype(np.float32)
+            n.fin_borde = _bordes(c, f1)[1]
         n.tam_tipico = int(np.median([b - a for a, b, _ in enteras]))
     return n
 
@@ -394,6 +416,13 @@ ATAJO = 12.0               # el contiguo que encaja con un costo menor no se com
 MAX_PEGADOS = 64           # clusters sin marcadores que se pegan a un nodo, como mucho
 MAX_CANDIDATOS = 2000      # por cola y número de marcador: los más cercanos en el disco
 MAX_CACHE = 3000           # nodos analizados que se guardan (cada uno ~ un cluster)
+BLOQUE_MAX = 32.0          # trozo sin marcador: máxima diferencia entre la media de un bloque
+                           # y la del de arriba. Sin un número de RST que lo ate a la foto,
+                           # la cola de otra foto del mismo tamaño y tablas decodifica «exacto»
+                           # (el Huffman se resincroniza) y el grano tapa el salto en la línea
+                           # de píxeles; en las medias 8x8 no: en las pruebas las uniones
+                           # buenas dan <= 28 (99 %) y las falsas >= 37.
+SIN_MARCAS = -1            # clave de `_por_num` para los clusters sin ningún marcador
 
 
 @dataclass
@@ -435,6 +464,7 @@ class Reensamblador:
         self._nodos: dict[tuple[bytes, int], Optional[_Nodo]] = {}
         self._por_num: dict[int, array] = {}           # número del primer marcador -> clusters
         self.uniones_probadas = 0
+        self.ultimo_bloque = None                      # (media, p90, máx.) del último costo
         self.agotado = False                           # se paró por el límite de tiempo
 
     # --- índice de clusters candidatos (independiente de la cámara) ---
@@ -460,6 +490,7 @@ class Reensamblador:
                 self._por_num.setdefault(num, array("q")).append(k)
             else:
                 self._tipo[k] = 1
+                self._por_num.setdefault(SIN_MARCAS, array("q")).append(k)
         for v in self._por_num.values():      # normalmente ya vienen en orden
             if any(a > b for a, b in zip(v, v[1:])):
                 v[:] = array("q", sorted(v))
@@ -486,15 +517,23 @@ class Reensamblador:
         if clave not in self._nodos:
             if len(self._nodos) >= MAX_CACHE:
                 self._nodos.clear()
-            if not (0 <= k < len(self._tipo)) or self._tipo[k] < 2:
+            if not (0 <= k < len(self._tipo)) or self._tipo[k] == 0:
                 self._nodos[clave] = None
             else:
+                # un trozo puede empezar a mitad de un intervalo, en clusters sin ningún
+                # marcador: entonces el nodo llega hasta el primer cluster con marcadores
                 cl = [k]
-                datos = self.leer(k)
+                while self._tipo[cl[-1]] == 1 and len(cl) <= MAX_PEGADOS and self._libre(cl[-1] + 1):
+                    cl.append(cl[-1] + 1)
+                if self._tipo[cl[-1]] == 1:
+                    self._nodos[clave] = None
+                    return None
+                datos = b"".join(self.leer(x) for x in cl)
                 if b"\xff\xd9" not in datos:
-                    while (len(cl) <= MAX_PEGADOS and self._sin_marcas(cl[-1] + 1)):
+                    n0 = len(cl)
+                    while (len(cl) - n0 < MAX_PEGADOS and self._sin_marcas(cl[-1] + 1)):
                         cl.append(cl[-1] + 1)
-                    datos += b"".join(self.leer(x) for x in cl[1:])
+                    datos += b"".join(self.leer(x) for x in cl[n0:])
                 self._nodos[clave] = _analizar(c, datos, 0, False, cl, self.cs)
         return self._nodos[clave]
 
@@ -507,7 +546,12 @@ class Reensamblador:
                 datos += self.leer(cl[-1])
         return _analizar(f.cabecera, datos, f.cabecera.inicio_datos, True, cl, self.cs)
 
-    def _costo(self, c: Cabecera, a: _Nodo, b: _Nodo, j: int) -> Optional[float]:
+    def _costo(self, c: Cabecera, a: _Nodo, b: _Nodo, j: int,
+               borde: Optional[tuple] = None) -> Optional[float]:
+        """Diferencia en los bordes de la unión (menor = encaja mejor). `borde`: el de salida
+        del último intervalo entero del camino, para cuando `a` no tiene ninguno entero
+        (clusters pequeños o intervalos largos). Un trozo que empieza sin marcador no tiene
+        número que lo ate a la foto: sin un borde medible no se acepta."""
         junta = a.cola + b.cabeza
         tip = max(a.tam_tipico, b.tam_tipico)
         if tip and not (tip / 4 <= len(junta) <= tip * 4):
@@ -517,15 +561,24 @@ class Reensamblador:
         if f is None:
             return None
         entra, sale = _bordes(c, f)
-        lados = []
-        if a.fin_borde is not None and a.fin_borde.shape == entra.shape:
-            lados.append(float(np.abs(a.fin_borde - entra).mean()))
-        if b.ini_borde is not None and b.num_ini != 8 and b.ini_borde.shape == sale.shape:
-            lados.append(float(np.abs(sale - b.ini_borde).mean()))
+        lados, bloques = [], []
+        previo = a.fin_borde if a.fin_borde is not None else borde
+        if previo is not None and previo[0].shape == entra[0].shape:
+            x, y = _dif(previo, entra)
+            lados.append(x)
+            bloques.append(y)
+        if b.ini_borde is not None and b.num_ini != 8 and b.ini_borde[0].shape == sale[0].shape:
+            x, y = _dif(sale, b.ini_borde)
+            lados.append(x)
+            bloques.append(y)
+        self.ultimo_bloque = max(bloques, key=lambda q: q[2]) if bloques else None
+        if self._sin_marcas(j) and (not lados or max(q[2] for q in bloques) > BLOQUE_MAX):
+            return None
         v = float(np.mean(lados)) if lados else SIN_BORDES
         return v - (CONTIGUO if j == a.clusters[-1] + 1 else 0.0)
 
-    def _sucesores(self, c: Cabecera, a: _Nodo, n_rst: int, usados: set[int]) -> list[tuple[float, int]]:
+    def _sucesores(self, c: Cabecera, a: _Nodo, n_rst: int, usados: set[int],
+                   borde: Optional[tuple] = None) -> list[tuple[float, int]]:
         """Uniones posibles desde la cola `a`, ordenadas por costo. Si el contiguo encaja con
         un costo bajo, solo ese (atajo)."""
         if a.fin or a.num_fin < 0:
@@ -549,17 +602,17 @@ class Reensamblador:
         contiguo = a.clusters[-1] + 1
         b = admisible(contiguo)
         if b is not None:
-            v = self._costo(c, a, b, contiguo)
+            v = self._costo(c, a, b, contiguo, borde)
             if v is not None and v <= ATAJO:
                 return [(v, contiguo)]
         salida = []
-        for num in (sig, 8):
+        for num in (sig, 8, SIN_MARCAS):
             for j in self._cercanos(num, contiguo):
                 self.cancel()
                 b = admisible(j)
                 if b is None:
                     continue
-                v = self._costo(c, a, b, j)
+                v = self._costo(c, a, b, j, borde)
                 if v is not None:
                     salida.append((v, j))
         salida.sort()
@@ -576,7 +629,7 @@ class Reensamblador:
             if n is None or n.fin:
                 continue
             usados.update(n.clusters)
-            estado[i] = [[n], n.n_rst, None]
+            estado[i] = [[n], n.n_rst, None, n.fin_borde]
         cerradas: dict[int, list[_Nodo]] = {}
         while estado:
             self.cancel()
@@ -585,16 +638,16 @@ class Reensamblador:
                 break
             mejor = None
             for i in list(estado):
-                nodos, n_rst, suc = estado[i]
+                nodos, n_rst, suc, borde = estado[i]
                 c = fotos[i].cabecera
                 if suc is None:
-                    suc = self._sucesores(c, nodos[-1], n_rst, usados)
+                    suc = self._sucesores(c, nodos[-1], n_rst, usados, borde)
                     estado[i][2] = suc
                 while suc and suc[0][1] in usados:
                     suc.pop(0)
                     if not suc:
                         # quizá el atajo se lo llevó otra foto: se recalcula entero
-                        suc = self._sucesores(c, nodos[-1], n_rst, usados)
+                        suc = self._sucesores(c, nodos[-1], n_rst, usados, borde)
                         estado[i][2] = suc
                 if not suc:
                     del estado[i]            # no se puede seguir: la foto se queda como estaba
@@ -604,11 +657,17 @@ class Reensamblador:
             if mejor is None:
                 break
             _, i, j = mejor
-            nodos, n_rst, _ = estado[i]
-            b = self._nodo(fotos[i].cabecera, j)
+            nodos, n_rst, _, borde = estado[i]
+            c = fotos[i].cabecera
+            b = self._nodo(c, j)
             nodos.append(b)
             usados.update(b.clusters)
-            estado[i] = [nodos, n_rst + b.n_rst, None]
+            if b.fin_borde is not None:
+                borde = b.fin_borde
+            else:                              # el de la unión, que es el último entero
+                f = _franja(c, nodos[-2].cola + b.cabeza, c.mcus_ultimo if b.num_ini == 8 else c.reinicio)
+                borde = None if f is None else _bordes(c, f)[1]
+            estado[i] = [nodos, n_rst + b.n_rst, None, borde]
             if b.fin:
                 cerradas[i] = nodos
                 del estado[i]
@@ -620,3 +679,486 @@ class Reensamblador:
             tam = (len(cl) - 1) * self.cs + nodos[-1].bytes_fin
             salida.append(Resultado(fotos[i].clave, cl, tam, saltos))
         return salida
+
+
+
+# --------------------------------------------------------------------------
+# Decodificador con estado (sin RST): para probar candidatos sin repetir el prefijo
+# --------------------------------------------------------------------------
+
+class _DecDC:
+    """Decodifica un barrido secuencial sin RST guardando solo lo que hace falta para seguir
+    (posición de bit, predictores DC, número de MCU) y los DC de Y de cada bloque, que son
+    la imagen a 1/8 (DC·q₀/8 + 128, lo mismo que da libjpeg en modo borrador).
+
+    El prefijo de la foto se decodifica UNA vez; cada candidato solo sus primeros MCU desde
+    ese estado. Un candidato falso se delata en las primeras decenas de bloques: sus DC no
+    siguen a los de la fila de arriba."""
+
+    def __init__(self, c: Cabecera) -> None:
+        self.c = c
+        comp_y = c.comps[0]
+        self.hy, self.vy = comp_y[1], comp_y[2]
+        self.plan = []
+        for i, (cid, h, v, _tq, td, ta) in enumerate(c.comps):
+            for b in range(h * v):
+                self.plan.append((c.dc[td], c.ac[ta], i, b if cid == comp_y[0] else -1))
+        self.q0 = float(c.cuant[comp_y[3]][0])
+        self.w = c.mcus_fila
+        self.filas_mcu = -(-c.alto // (8 * c.vmax))
+        self.img = np.full((self.filas_mcu * self.vy, self.w * self.hy), np.nan, dtype=np.float32)
+        # estado: bytes sin relleno que quedan por decodificar, bit dentro de ellos, etc.
+        self.cola = b""
+        self.bit = 0
+        self.preds = [0] * len(c.comps)
+        self.mcu = 0
+        self.ff_al_final = False      # el último byte crudo fue FF (su 00 vendrá después)
+
+    @staticmethod
+    def _sin_relleno(raw: bytes, ff_previo: bool) -> tuple[Optional[bytes], bool, bool]:
+        """(bytes sin relleno o None si hay un marcador ajeno, termina en FFD9, acaba en FF)."""
+        if ff_previo:
+            if not raw:
+                return b"", False, True
+            if raw[0] == 0xD9:
+                return b"", True, False
+            if raw[0] != 0x00:
+                return None, False, False
+            raw = raw[1:]
+        fin = raw.find(b"\xff\xd9")
+        cerrada = fin >= 0
+        if cerrada:
+            raw = raw[:fin]
+        acaba_ff = (not cerrada) and raw.endswith(b"\xff") and (raw.count(b"\xff") - raw.count(b"\xff\x00")) == 1
+        if acaba_ff:
+            raw = raw[:-1]
+        if raw.count(b"\xff") != raw.count(b"\xff\x00"):
+            return None, cerrada, False
+        return raw.replace(b"\xff\x00", b"\xff"), cerrada, acaba_ff
+
+    def _correr(self, d: bytes, bit: int, preds: list[int], mcu: int, max_mcus: int,
+                img: Optional[np.ndarray]):
+        """Decodifica MCU enteros desde `bit` mientras quepan en `d`. Devuelve (bit, preds,
+        mcu, dcs) con dcs = [(fila, col, valor 1/8)] de Y. Lanza Invalido si no encaja."""
+        nbits = len(d) * 8
+        dd = d + b"\xff\xff\xff\xff"
+        lim = len(d) + 1
+        total = self.filas_mcu * self.w
+        hy, vy, w, q8 = self.hy, self.vy, self.w, self.q0 / 8.0
+        dcs = []
+        preds = list(preds)
+        hechos = 0
+        while mcu < total and hechos < max_mcus:
+            pos = bit
+            p2 = list(preds)
+            nuevos = []
+            try:
+                for dct, act, ci, by in self.plan:
+                    q = pos >> 3
+                    if q > lim:
+                        raise Invalido("bytes")
+                    v = dct[((dd[q] << 16) | (dd[q + 1] << 8) | dd[q + 2]) >> (8 - (pos & 7)) & 0xFFFF]
+                    if not v:
+                        raise Invalido("código Huffman inexistente")
+                    pos += v >> 8
+                    s = v & 0xFF
+                    if s:
+                        if s > 11:
+                            raise Invalido("DC fuera de rango")
+                        q = pos >> 3
+                        x = ((dd[q] << 16) | (dd[q + 1] << 8) | dd[q + 2]) >> (24 - (pos & 7) - s) & ((1 << s) - 1)
+                        pos += s
+                        p2[ci] += x if x >= (1 << (s - 1)) else x - (1 << s) + 1
+                    if by >= 0:
+                        fy, cx = divmod(mcu, w)
+                        nuevos.append((fy * vy + by // hy, cx * hy + by % hy, p2[ci] * q8 + 128.0))
+                    k = 1
+                    while k < 64:
+                        q = pos >> 3
+                        if q > lim:
+                            raise Invalido("bytes")
+                        v = act[((dd[q] << 16) | (dd[q + 1] << 8) | dd[q + 2]) >> (8 - (pos & 7)) & 0xFFFF]
+                        if not v:
+                            raise Invalido("código Huffman inexistente")
+                        pos += v >> 8
+                        s = v & 15
+                        if s == 0:
+                            if (v & 0xFF) >> 4 == 15:
+                                k += 16
+                                continue
+                            break
+                        k += ((v & 0xFF) >> 4) + 1
+                        pos += s
+                    if k > 64:
+                        raise Invalido("coeficiente fuera del bloque")
+            except Invalido:
+                if pos >= nbits - 64:
+                    break                     # se acabaron los bytes a mitad del MCU
+                raise
+            if pos > nbits:
+                break                         # este MCU no cabe entero: se queda para luego
+            bit, preds = pos, p2
+            mcu += 1
+            hechos += 1
+            dcs.extend(nuevos)
+        if img is not None:
+            for r, cx, val in dcs:
+                img[r, cx] = val
+        return bit, preds, mcu, dcs
+
+    def avanzar(self, raw: bytes) -> bool:
+        """Añade bytes crudos del camino y decodifica todo lo que quepa. False si no encajan."""
+        sin, cerrada, acaba_ff = self._sin_relleno(raw, self.ff_al_final)
+        if sin is None:
+            return False
+        d = self.cola + sin
+        try:
+            bit, preds, mcu, _ = self._correr(d, self.bit, self.preds, self.mcu, 1 << 30, self.img)
+        except Invalido:
+            return False
+        self.cola, self.bit = d[bit >> 3:], bit & 7
+        self.preds, self.mcu, self.ff_al_final = preds, mcu, acaba_ff
+        return True
+
+    def probar(self, raw: bytes, base: float, max_mcus: int) -> Optional[float]:
+        """Puntuación de seguir con `raw` (menor = sigue mejor), sin tocar el estado. None si
+        no encaja o si los primeros bloques ya no siguen a los de arriba."""
+        sin, _cerrada, _ff = self._sin_relleno(raw, self.ff_al_final)
+        if sin is None:
+            return None
+        d = self.cola + sin
+        umbral = _umbral(base)
+        try:
+            # 1) atajo: unos pocos MCU y comparación con la fila de bloques de arriba
+            b1, p1, m1, dcs = self._correr(d, self.bit, self.preds, self.mcu, 16, None)
+            if not dcs:
+                return None
+            difs = [abs(v - self.img[r - 1, cx]) for r, cx, v in dcs
+                    if r > 0 and not np.isnan(self.img[r - 1, cx])]
+            if difs and float(np.mean(difs)) > 2 * umbral:
+                return None
+            # 2) hasta completar la fila de MCU siguiente, y saltos entre filas de bloques
+            _, _, m2, dcs2 = self._correr(d, b1, p1, m1, max_mcus, None)
+        except Invalido:
+            return None
+        todos = dcs + dcs2
+        if m2 - self.mcu < min(max_mcus, 4):
+            return None
+        filas = sorted({r for r, _c, _v in todos})
+        nuevo = {}
+        for r, cx, v in todos:
+            nuevo[(r, cx)] = v
+        r0 = max(0, filas[0] - 4)
+        r1 = filas[-1]
+        sub = self.img[r0: r1 + 1].copy()
+        for (r, cx), v in nuevo.items():
+            sub[r - r0, cx] = v
+        completas = set(i for i in range(len(sub)) if not np.isnan(sub[i]).any())
+        primera_nueva = filas[0] - r0
+        viejos, nuevos_s = [], []
+        for i in sorted(completas):
+            if i + 1 in completas:
+                (viejos if i + 1 < primera_nueva else nuevos_s).append(float(np.abs(sub[i + 1] - sub[i]).mean()))
+        if not nuevos_s:
+            return None
+        v = max(nuevos_s)
+        # un borde natural que ya venía de arriba (un horizonte que se difumina) no es salto
+        return v if v <= _umbral(max([base] + viejos)) else None
+
+
+# --------------------------------------------------------------------------
+# Reensamblado secuencial: fotos sin marcas de reinicio (o con trozos sin marcador)
+# --------------------------------------------------------------------------
+#
+# Sin RST, la predicción DC y la posición de bit siguen de un cluster al siguiente: no se
+# puede probar una unión suelta. Se hace como Pal, Sencar y Memon (2008): se decodifica el
+# prefijo REAL de la foto más el candidato y se mira si la imagen sigue. Para que sea barato
+# se usa libjpeg (Pillow) en modo borrador a 1/8: solo los DC, unos 60 ms para 12 MP.
+# Un empalme falso hace saltar el nivel de gris en la fila donde empieza (el DC se predice
+# mal desde ahí): en las fotos reales de la tarjeta Nikon, de ~5 a ~50 de diferencia media.
+
+SALTO_MIN = 12.0           # diferencia media entre filas que siempre se ve como salto
+SALTO_VECES = 4.0          # ... o tantas veces la mediana de la parte buena
+FILAS_PRUEBA = 3           # filas de bloques nuevas que se miran al probar un candidato
+MAX_SECUENCIALES = 600     # candidatos por corte (los más cercanos)
+MAX_CORTES = 64            # cortes por foto, como mucho
+INTENTOS = 3               # candidatos que se prueban a fondo en cada corte, de mejor a peor
+
+
+def _filas(a: np.ndarray) -> int:
+    """Filas de bloques decodificadas: libjpeg rellena lo que falta con 128 exacto."""
+    nz = np.flatnonzero((a != 128).any(axis=1))
+    return int(nz[-1]) + 1 if len(nz) else 0
+
+
+def _saltos(a: np.ndarray, hasta: int) -> np.ndarray:
+    """s[r] = diferencia media entre la fila de bloques r y la r + 1 (hasta `hasta` filas)."""
+    b = a[:hasta].astype(np.int16)
+    return np.abs(np.diff(b, axis=0)).mean(axis=1) if len(b) > 1 else np.zeros(0)
+
+
+def _picos(s: np.ndarray, m: int = 2) -> np.ndarray:
+    """Cuánto sobresale cada salto de los saltos a `m` filas de distancia. Un borde natural
+    (un horizonte) se reparte en varias filas seguidas; un empalme falso deja un pico
+    aislado: el DC sale mal justo ahí y lo de después es liso. La fila de MCU donde cae el
+    corte queda mitad de cada foto, así que el pico puede ocupar dos saltos seguidos: por
+    eso se compara con los de `m` filas más allá (m = alto del MCU a 1/8 + 1). En las fotos
+    reales: 2,6 · 45 · 43 · 4,2 en un empalme contra 23 · 28 · 28 · 31 · 23 de un horizonte."""
+    n = len(s)
+    if n < 2:
+        return np.zeros(n)
+    idx = np.arange(n)
+    antes = s[np.clip(idx - m, 0, n - 1)]
+    despues = s[np.clip(idx + m, 0, n - 1)]
+    antes = np.where(idx - m >= 0, antes, despues)
+    despues = np.where(idx + m < n, despues, antes)
+    return s - np.maximum(antes, despues)
+
+
+def _umbral(base: float) -> float:
+    return max(SALTO_VECES * base, base + SALTO_MIN)
+
+
+EMPALME_VECES = 3.0        # empalmes_sanos: pico máximo, en veces el salto típico de la foto
+
+
+def empalmes_sanos(datos: bytes, uniones: list[int], ver: Callable[[bytes], Optional[np.ndarray]],
+                   vmax: int) -> bool:
+    """Segunda opinión sobre una foto reunida: ¿hay un salto en la imagen junto a alguna
+    unión? `uniones`: posición en `datos` donde empieza cada trozo; `ver`: luminancia a 1/8
+    (solo los DC, modo borrador de libjpeg), donde el grano no tapa nada.
+
+    Que el intervalo de la unión decodifique exacto no basta: con dos fotos del mismo tamaño
+    y las mismas tablas, la cola de una seguida del trozo de otra también decodifica (el
+    Huffman se resincroniza) y los bordes a los dos lados del intervalo encajan, porque son
+    de la misma foto: el salto queda DENTRO del intervalo. La fila de cada unión es hasta
+    donde llega la imagen con solo los bytes de antes; ahí no puede haber un pico aislado."""
+    if not uniones:
+        return True
+    a = ver(datos)
+    if a is None:
+        return True                       # la validación normal ya dirá que no abre
+    s = _saltos(a, len(a))
+    if len(s) < 3:
+        return True
+    m = vmax + 1
+    p = _picos(s, m)
+    base = float(np.median(s))
+    u = max(EMPALME_VECES * base, base + SALTO_MIN)     # solo se mira la ventana de la unión
+    for o in uniones:
+        pre = ver(datos[:o])
+        if pre is None:
+            continue
+        f = _filas(pre)
+        if (p[max(0, f - m - 1): f + m] > u).any():
+            return False
+    return True
+
+
+class Secuencial:
+    """Reúne fotos una a una: busca el primer corte del tramo contiguo y, en cada corte, el
+    cluster libre con el que la imagen sigue sin salto. Usa el índice de un Reensamblador."""
+
+    def __init__(self, indice: "Reensamblador", ver: Callable[[bytes], Optional[np.ndarray]],
+                 cancel: Optional[Callable[[], None]] = None, limite_s: float = 600.0) -> None:
+        self.ix = indice
+        self.ver = ver                    # bytes -> luminancia a 1/8 (o None si no abre)
+        self.cancel = cancel or (lambda: None)
+        self.limite_s = limite_s
+        self.decodificaciones = 0
+        self.agotado = False
+        self.margen = 3
+        self._ritmo = 0.0
+        self.max_candidatos = MAX_SECUENCIALES
+
+    def _datos(self, cl: list[int], ini_datos: int) -> tuple[bytes, bool]:
+        """Bytes del camino, cortados tras el FFD9 (fuera de la cabecera). (bytes, cerrada)."""
+        d = b"".join(self.ix.leer(k) for k in cl)
+        p = d.find(b"\xff\xd9", ini_datos)
+        return (d, False) if p < 0 else (d[: p + 2], True)
+
+    def _mirar(self, cl: list[int], ini_datos: int):
+        """(luminancia a 1/8 o None, cerrada). None también si lo decodificado no avanza
+        con los bytes: libjpeg se para (y rellena con gris) ante datos que no encajan, y una
+        imagen cortada así no da ningún salto que delate el empalme."""
+        self.decodificaciones += 1
+        d, cerrada = self._datos(cl, ini_datos)
+        a = self.ver(d)
+        if a is None:
+            return None, cerrada
+        f = _filas(a)
+        if cerrada and f < a.shape[0] - self.margen:
+            return None, cerrada
+        if not cerrada and self._ritmo and f < 0.6 * self._ritmo * (len(d) - ini_datos) - self.margen:
+            return None, cerrada
+        return a, cerrada
+
+    def _sano(self, a: np.ndarray, desde: int, base: float) -> bool:
+        """¿Ninguna fila completa (a partir de `desde`) da un salto? La última fila de MCU
+        (`self.margen` filas a 1/8) puede estar a medias y no se mira."""
+        f = _filas(a)
+        s = _saltos(a, max(0, f - self.margen))
+        return not (_picos(s, self.margen)[max(0, desde):] > _umbral(base)).any()
+
+    def _contiguos(self, k: int, ocupados: set[int]) -> list[int]:
+        sig = []
+        while len(sig) < 4096 and k not in ocupados and self.ix._libre(k):
+            sig.append(k)
+            if b"\xff\xd9" in self.ix.leer(k):
+                break
+            k += 1
+        return sig
+
+    def _aprender(self, a: np.ndarray, cl: list[int], ini_datos: int, base: float) -> float:
+        """Con una parte buena de al menos 8 filas: mediana de los saltos y filas por byte."""
+        f = _filas(a)
+        if f > 8:
+            s = _saltos(a, f - self.margen)
+            base = float(np.median(s)) if len(s) else base
+            d, _c = self._datos(cl, ini_datos)
+            self._ritmo = f / max(1, len(d) - ini_datos)       # filas por byte de esta foto
+        return base
+
+    def _extender(self, cl: list[int], ini_datos: int, ocupados: set[int], base: float, desde: int):
+        """Alarga `cl` con los clusters contiguos libres mientras la imagen siga sana.
+        Avanza doblando el paso (1, 2, 4… clusters) y, al primer fallo, busca el punto exacto
+        por bisección. Al final quita los clusters que no añaden filas: con datos de otra foto
+        libjpeg suele pararse sin dejar ningún pico. Devuelve (camino, cerrada, filas, base)."""
+        sig = self._contiguos(cl[-1] + 1, ocupados)
+        a0, cer0 = self._mirar(cl, ini_datos)
+        if a0 is None:
+            return list(cl), False, 0, base
+        estado = {0: (a0, cer0)}          # contiguos aceptados -> (imagen, cerrada)
+        lo, paso, hi = 0, 1, len(sig)
+        while lo < hi:
+            self.cancel()
+            mid = min(hi, lo + paso)
+            a, cer = self._mirar(cl + sig[:mid], ini_datos)
+            if a is not None and self._sano(a, desde, base):
+                lo = mid
+                estado[lo] = (a, cer)
+                if not self._ritmo:
+                    base = self._aprender(a, cl + sig[:lo], ini_datos, base)
+                paso *= 2
+            else:
+                hi = mid - 1
+                paso = 1                  # bisección entre lo y el fallo
+                while lo < hi:
+                    self.cancel()
+                    m2 = (lo + hi + 1) // 2
+                    a, cer = self._mirar(cl + sig[:m2], ini_datos)
+                    if a is not None and self._sano(a, desde, base):
+                        lo = m2
+                        estado[lo] = (a, cer)
+                    else:
+                        hi = m2 - 1
+                break
+        # recorte: cada cluster del final tiene que añadir filas en proporción a sus bytes
+        if self._ritmo:
+            while lo > 0 and not estado[lo][1]:
+                previo = estado.get(lo - 1)
+                if previo is None:
+                    previo = self._mirar(cl + sig[:lo - 1], ini_datos)
+                    estado[lo - 1] = previo
+                if previo[0] is None:
+                    break
+                gano = _filas(estado[lo][0]) - _filas(previo[0])
+                if gano >= 0.4 * self._ritmo * len(self.ix.leer(sig[lo - 1])):
+                    break
+                lo -= 1
+        a, cerrada = estado[lo]
+        camino = cl + sig[:lo]
+        base = self._aprender(a, camino, ini_datos, base)
+        return camino, cerrada, _filas(a), base
+
+    def _candidatos(self, t: int, con_rst: bool) -> list[int]:
+        claves = [SIN_MARCAS, 8] + (list(range(8)) if con_rst else [])
+        cand = []
+        for c in claves:
+            cand += self.ix._cercanos(c, t)
+        # por distancia en el disco; lo de atrás cuenta 1,5 veces (la cámara escribe hacia
+        # delante, pero rellena huecos que dejaron fotos borradas)
+        cand.sort(key=lambda j: (j - t) if j > t else 1.5 * (t - j))
+        return cand[:self.max_candidatos]
+
+    def _probar(self, cl: list[int], j: int, ini_datos: int, ocupados: set[int], bytes_fila: float,
+                f0: int, base: float) -> Optional[float]:
+        run = [j]
+        n = len(self.ix.leer(j))
+        while (n < bytes_fila * (FILAS_PRUEBA + 1) and len(run) < 16
+               and b"\xff\xd9" not in self.ix.leer(run[-1])
+               and run[-1] + 1 not in ocupados and self.ix._libre(run[-1] + 1)):
+            run.append(run[-1] + 1)
+            n += len(self.ix.leer(run[-1]))
+        a, _ = self._mirar(cl + run, ini_datos)
+        if a is None:
+            return None
+        f = _filas(a)
+        if f <= f0:
+            return None
+        s = _saltos(a, max(0, f - self.margen))
+        # desde la fila de MCU que el prefijo dejó a medias (ahí empieza el candidato)
+        nuevos = _picos(s, self.margen)[max(0, f0 - self.margen - 1): f0 + FILAS_PRUEBA * self.margen]
+        if not len(nuevos):
+            return None
+        v = float(nuevos.max())
+        return v if v <= _umbral(base) else None
+
+    def reunir(self, inicio: list[int], ini_datos: int, con_rst: bool,
+               usados: set[int], vmax: int = 2, cab: Optional[Cabecera] = None) -> Optional[list[int]]:
+        """Camino completo (hasta el FFD9) de la foto que empieza en los clusters `inicio`, o
+        None. Los clusters que usa se añaden a `usados` solo si sale entera. `vmax`: alto del
+        MCU en bloques (2 con 4:2:0). Con `cab` y sin RST, los candidatos se prueban desde el
+        estado del decodificador (`_DecDC`) en vez de decodificar el prefijo cada vez."""
+        t0 = time.monotonic()
+        self.margen = vmax + 1
+        self._ritmo = 0.0
+        cl, cerrada, sanas, base = self._extender(list(inicio), ini_datos, usados | set(inicio),
+                                                  5.0, 0)
+        dec = None
+        if cab is not None and not con_rst and not cerrada:
+            dec = _DecDC(cab)
+            d0, _c = self._datos(cl, ini_datos)
+            if not dec.avanzar(d0[ini_datos:]):
+                dec = None
+        for _ in range(MAX_CORTES):
+            if cerrada:
+                break
+            if time.monotonic() - t0 > self.limite_s:
+                self.agotado = True
+                return None
+            d, _c = self._datos(cl, ini_datos)
+            bytes_fila = max(512.0, (len(d) - ini_datos) / max(1, sanas))
+            ocupados = usados | set(cl)
+            puntos = []
+            for j in self._candidatos(cl[-1], con_rst):
+                self.cancel()
+                if j in ocupados:
+                    continue
+                if dec is not None:
+                    self.decodificaciones += 1
+                    faltan = dec.w - dec.mcu % dec.w
+                    v = dec.probar(self.ix.leer(j), base, faltan + dec.w)
+                else:
+                    v = self._probar(cl, j, ini_datos, ocupados, bytes_fila, sanas, base)
+                if v is not None:
+                    puntos.append((v, j))
+            # el mejor puede ser un cluster que empieza bien y luego no sigue (el final de
+            # otra foto, con relleno): se prueban unos pocos, de mejor a peor
+            base0 = base
+            for _v, j in sorted(puntos)[:INTENTOS]:
+                cl2, cerrada, sanas2, base = self._extender(cl + [j], ini_datos, ocupados,
+                                                            base0, sanas - self.margen - 1)
+                if sanas2 > sanas or cerrada:
+                    break
+            else:
+                return None                   # ninguno avanzó: mejor no inventar
+            if dec is not None and not cerrada:
+                nuevo = b"".join(self.ix.leer(k) for k in cl2[len(cl):])
+                if not dec.avanzar(nuevo):
+                    dec = None
+            cl, sanas = cl2, sanas2
+        if not cerrada:
+            return None
+        usados.update(cl)
+        return cl
