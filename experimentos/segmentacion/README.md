@@ -1,5 +1,7 @@
 # E3: separar el video del resto en un `mdat` sin `moov`
 
+**Español** · [English](README.en.md)
+
 Experimento E3 de la agenda del [artículo 7](../../docs/articulos/07_agenda_optimizacion_gurobi.md)
 (modelo M3). Compara el recorrido voraz de la aplicación
 (`recuperador/core/reparar_video.py`, `_Recorredor.recorrer`) con el camino óptimo por

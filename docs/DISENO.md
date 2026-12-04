@@ -1,5 +1,7 @@
 # QuickRevive (antes «Recuperador») — diseño y contrato
 
+**Español** · [English](en/DESIGN.md)
+
 ## Para qué
 App de escritorio (Windows) para rescatar fotos y videos sin pagar servicios como Tembrica.
 Tres trabajos:

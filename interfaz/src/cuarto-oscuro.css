@@ -1,0 +1,251 @@
+/* =====================================================================================
+   Cuarto oscuro: la capa de materia y movimiento (va después de estilos.css).
+   El programa revive fotos; la interfaz lo cuenta como un laboratorio de revelado: una luz
+   de seguridad cálida al fondo, grano de película, paneles de vidrio ahumado y, como único
+   gesto propio, cada foto encontrada se «revela» (de borrosa y gris a nítida y en color).
+   ===================================================================================== */
+:root {
+  --ease-salida: cubic-bezier(0.16, 1, 0.3, 1);     /* llegadas: decelera con confianza */
+  --ease-mover: cubic-bezier(0.65, 0, 0.35, 1);     /* desplazamientos de un sitio a otro */
+  --vidrio: rgba(33, 28, 28, 0.72);
+  --vidrio-fuerte: rgba(28, 23, 23, 0.88);
+  --brillo-borde: rgba(255, 236, 228, 0.06);         /* filo de luz en lo alto de un panel */
+  --sombra-flota: 0 18px 48px -12px rgba(0, 0, 0, 0.65), 0 2px 6px rgba(0, 0, 0, 0.35);
+  --grano: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .92 0 0 0 0 .86 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+::selection { background: rgba(255, 122, 82, 0.35); color: #fff; }
+input, textarea { caret-color: var(--acento); }
+
+/* fondo: luz de seguridad (arriba a la izquierda, tras el riel) y un rescoldo abajo a la derecha */
+body {
+  background:
+    radial-gradient(1100px 700px at -8% -12%, rgba(255, 106, 64, 0.11), transparent 60%),
+    radial-gradient(900px 600px at 112% 118%, rgba(255, 122, 82, 0.06), transparent 62%),
+    var(--fondo);
+}
+/* grano de película, fijo, por encima de todo pero sin tocar los clics */
+body::after {
+  content: ""; position: fixed; inset: 0; z-index: 100; pointer-events: none;
+  background-image: var(--grano); background-size: 180px; opacity: 0.05; mix-blend-mode: overlay;
+}
+
+/* vidrio ahumado: los paneles dejan pasar la luz del fondo */
+.riel { background: rgba(23, 20, 20, 0.5); backdrop-filter: blur(20px) saturate(1.2); }
+.inspector, .franja { background: var(--vidrio); backdrop-filter: blur(22px) saturate(1.25); box-shadow: inset 0 1px var(--brillo-borde); }
+.barra { background: rgba(23, 20, 20, 0.35); backdrop-filter: blur(14px); }
+.visor, .controles-visor { background: rgba(18, 15, 15, 0.55); }
+.archivos th { background: rgba(23, 20, 20, 0.82); backdrop-filter: blur(10px); }
+
+/* ---------- riel: una ficha coral que se desliza a la sección elegida ---------- */
+.riel { position: relative; }
+.riel .ficha {
+  position: absolute; left: 8px; top: 0; width: 40px; height: 40px; border-radius: 10px; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 122, 82, 0.22), rgba(255, 122, 82, 0.08));
+  box-shadow: inset 0 0 0 1px rgba(255, 122, 82, 0.35), 0 6px 18px -6px rgba(255, 106, 64, 0.55);
+  transition: transform 460ms var(--ease-salida);
+}
+.riel .ficha::before {
+  content: ""; position: absolute; left: -8px; top: 11px; width: 3px; height: 18px; border-radius: 0 3px 3px 0;
+  background: var(--acento); box-shadow: 0 0 10px rgba(255, 122, 82, 0.8);
+}
+.riel button { border-radius: 10px; transition: color 160ms, background-color 160ms, transform 120ms var(--ease-salida); z-index: 1; }
+.riel button[aria-current="page"] { background: none; }
+.riel button:active { transform: scale(0.92); }
+.riel button .punto { animation: latido 1.8s var(--ease-salida) infinite; }
+@keyframes latido {
+  0% { box-shadow: 0 0 0 0 rgba(255, 122, 82, 0.55); }
+  70%, 100% { box-shadow: 0 0 0 7px rgba(255, 122, 82, 0); }
+}
+.riel .marca img { transition: transform 600ms var(--ease-salida), filter 600ms; }
+.riel .marca:hover img { transform: rotate(-8deg) scale(1.06); filter: drop-shadow(0 4px 10px rgba(255, 106, 64, 0.5)); }
+.pista { background: var(--vidrio-fuerte); backdrop-filter: blur(12px); box-shadow: var(--sombra-flota); animation: aparecer 160ms var(--ease-salida); }
+
+/* ---------- cambio de sección: la mesa nueva entra enfocándose ---------- */
+.seccion > .trabajo-area, .seccion > .visor, .seccion > .tabla-env { animation: enfocar 420ms var(--ease-salida) both; }
+.seccion > .inspector .cuerpo > * { animation: subir 460ms var(--ease-salida) both; }
+.seccion > .inspector .cuerpo > :nth-child(2) { animation-delay: 40ms; }
+.seccion > .inspector .cuerpo > :nth-child(3) { animation-delay: 80ms; }
+.seccion > .inspector .cuerpo > :nth-child(n+4) { animation-delay: 120ms; }
+@keyframes enfocar { from { opacity: 0; filter: blur(6px); transform: scale(0.992); } to { opacity: 1; filter: none; transform: none; } }
+@keyframes subir { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes aparecer { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------- controles: respuesta inmediata y suave ---------- */
+.boton, .seg button, .opcion, .origen-item, .carpeta button, .galeria-filtros button, .desplegable select, .agregar-clip, .clip .im, .flecha {
+  transition: background-color 160ms, border-color 160ms, color 160ms, box-shadow 220ms, transform 140ms var(--ease-salida), opacity 160ms;
+}
+.boton:active:not(:disabled), .seg button:active, .origen-item:active, .galeria-filtros button:active:not(:disabled) { transform: scale(0.97); }
+.boton.principal {
+  background: linear-gradient(180deg, #ff8a63, var(--acento) 55%, #f56a42);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.28), 0 8px 22px -10px rgba(255, 106, 64, 0.85), 0 1px 2px rgba(0, 0, 0, 0.4);
+  position: relative; overflow: hidden;
+}
+.boton.principal:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ff9b79, var(--acento-hover) 55%, #ff7a52);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.32), 0 12px 28px -10px rgba(255, 106, 64, 0.95), 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+/* un destello cruza el botón principal cuando pasa a poder pulsarse */
+.boton.principal:not(:disabled)::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.35) 50%, transparent 65%);
+  transform: translateX(-120%); animation: destello 900ms 250ms var(--ease-mover) both;
+}
+@keyframes destello { to { transform: translateX(120%); } }
+.boton.principal:disabled { background: var(--panel-3); border-color: var(--linea); color: var(--tenue); box-shadow: none; opacity: 0.7; }
+.seg { border-radius: 8px; }
+.seg button[aria-pressed="true"] {
+  background: linear-gradient(180deg, var(--panel-3), #3d3433);
+  box-shadow: inset 0 -2px var(--acento), inset 0 -10px 14px -10px rgba(255, 122, 82, 0.5);
+}
+.opcion { border-radius: 8px; }
+.opcion .bola { transition: border-color 160ms, background 160ms, box-shadow 220ms; }
+.opcion[aria-checked="true"] .bola { box-shadow: 0 0 0 3px rgba(255, 122, 82, 0.16); animation: marcar 280ms var(--ease-salida); }
+@keyframes marcar { from { transform: scale(0.5); } to { transform: scale(1); } }
+.interruptor .sw { transition: background 220ms var(--ease-salida), box-shadow 220ms; }
+.interruptor .sw::after { transition: transform 280ms var(--ease-salida), background 200ms, width 160ms; }
+.interruptor:active .sw::after { width: 16px; }
+.interruptor[aria-checked="true"] .sw { box-shadow: 0 0 12px -2px rgba(255, 122, 82, 0.6); }
+.origen-item { border-radius: 8px; }
+.origen-item:hover:not([aria-checked="true"]) { border-color: rgba(255, 122, 82, 0.3); }
+.origen-item[aria-checked="true"] {
+  box-shadow: 0 0 0 1px rgba(255, 122, 82, 0.25), 0 8px 20px -12px rgba(255, 106, 64, 0.7);
+  background: linear-gradient(180deg, rgba(255, 122, 82, 0.09), transparent), var(--panel-3);
+}
+.carpeta, .desplegable select, .boton { border-radius: 7px; }
+.aviso.mal { animation: aviso-entra 360ms var(--ease-salida); }
+@keyframes aviso-entra { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
+
+/* ---------- avance: la barra trabaja a la vista ---------- */
+.avance .barra-larga b, .barrita b {
+  transition: width 600ms var(--ease-salida), background-color 400ms;
+  background: linear-gradient(90deg, #f0623a, var(--acento) 60%, #ffb08f);
+  box-shadow: 0 0 12px rgba(255, 122, 82, 0.55); position: relative; overflow: hidden;
+}
+.avance:not(.terminado) .barra-larga b::after, .barrita b::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  transform: translateX(-100%); animation: barrido 1.6s var(--ease-mover) infinite;
+}
+@keyframes barrido { to { transform: translateX(100%); } }
+.avance.terminado .barra-larga b { background: linear-gradient(90deg, #5fae63, var(--bien)); box-shadow: 0 0 12px rgba(121, 194, 124, 0.5); }
+.avance.terminado .texto { animation: aparecer 400ms var(--ease-salida); }
+.avance .notas span { animation: subir 360ms var(--ease-salida) both; }
+
+/* ---------- vacío: la marca de soltar se asoma y, al buscar, la recorre una luz ---------- */
+.vacio > div { animation: subir 520ms var(--ease-salida) both; }
+.vacio .marco-soltar {
+  position: relative; overflow: hidden; border-radius: 12px; border-color: rgba(163, 148, 143, 0.45);
+  background: radial-gradient(120px 80px at 50% 120%, rgba(255, 122, 82, 0.12), transparent 70%), rgba(33, 28, 28, 0.4);
+  box-shadow: inset 0 1px var(--brillo-borde);
+  transition: transform 500ms var(--ease-salida), border-color 300ms, color 300ms;
+}
+.vacio:hover .marco-soltar { transform: translateY(-2px); border-color: rgba(255, 122, 82, 0.7); color: var(--acento); }
+.vacio .marco-soltar::after {
+  content: ""; position: absolute; left: 0; right: 0; height: 40%; top: -40%; display: none;
+  background: linear-gradient(180deg, transparent, rgba(255, 122, 82, 0.3), transparent);
+  animation: escaneo 2.4s var(--ease-mover) infinite;
+}
+.vacio.buscando .marco-soltar { color: var(--acento); border-color: rgba(255, 122, 82, 0.6); }
+.vacio.buscando .marco-soltar::after { display: block; }
+@keyframes escaneo { to { top: 100%; } }
+.soltando::after { backdrop-filter: blur(6px); animation: soltar-entra 220ms var(--ease-salida); border-radius: 12px; }
+@keyframes soltar-entra { from { opacity: 0; transform: scale(0.985); } to { opacity: 1; transform: none; } }
+
+/* ---------- galería: cada foto encontrada se revela ---------- */
+.galeria { gap: 12px; }
+.pieza .im {
+  border-radius: 7px; overflow: hidden;
+  box-shadow: inset 0 1px var(--brillo-borde), 0 6px 16px -10px rgba(0, 0, 0, 0.8);
+  transition: transform 260ms var(--ease-salida), box-shadow 260ms;
+}
+.pieza .im.revelada { animation: revelar 950ms var(--ease-salida) both; animation-delay: var(--retraso, 0ms); }
+@keyframes revelar {
+  0% { filter: blur(10px) grayscale(1) sepia(0.6) brightness(0.35); transform: scale(1.05); }
+  45% { filter: blur(3px) grayscale(0.55) sepia(0.35) brightness(0.8); }
+  100% { filter: none; transform: none; }
+}
+.pieza:hover .im {
+  transform: translateY(-3px);
+  box-shadow: inset 0 1px var(--brillo-borde), 0 16px 28px -14px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 122, 82, 0.4);
+}
+.pieza .n { transition: color 160ms; }
+.pieza:hover .n { color: var(--texto); }
+.pieza .im .estado, .pieza .marca-video { backdrop-filter: blur(6px); background: rgba(16, 13, 13, 0.62); }
+.galeria-filtros button { border-radius: 14px; }
+.galeria-filtros button[aria-selected="true"] { box-shadow: 0 0 14px -6px rgba(255, 122, 82, 0.8); }
+
+/* ---------- bordes que se desvanecen en vez de cortar ---------- */
+.galeria, .inspector .cuerpo, .tabla-env {
+  mask-image: linear-gradient(180deg, transparent 0, #000 14px, #000 calc(100% - 22px), transparent 100%);
+}
+.cola { mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+
+/* ---------- capas: diálogo y vista grande llegan sobre un fondo que se desenfoca ---------- */
+.dialogo-fondo, .grande-fondo { backdrop-filter: blur(10px) saturate(0.8); animation: aparecer 220ms var(--ease-salida); }
+.dialogo, .grande { box-shadow: var(--sombra-flota), inset 0 1px var(--brillo-borde); animation: emerger 360ms var(--ease-salida); }
+.dialogo { background: var(--vidrio-fuerte); backdrop-filter: blur(24px); border-radius: 12px; }
+.grande { border-radius: 12px; }
+@keyframes emerger { from { opacity: 0; transform: translateY(10px) scale(0.97); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+.grande-imagen img { animation: aparecer 380ms var(--ease-salida); }
+.grande-imagen .flecha { backdrop-filter: blur(10px); background: rgba(33, 28, 28, 0.6); }
+.grande-imagen .flecha:hover { transform: translateY(-50%) scale(1.08); box-shadow: 0 0 18px -4px rgba(255, 122, 82, 0.7); }
+
+/* ---------- tablas y cola ---------- */
+.archivos tr td { transition: background-color 140ms; }
+.archivos tbody tr { animation: subir 320ms var(--ease-salida) both; }
+.archivos .acciones .boton { visibility: visible; opacity: 0; }
+.archivos tr:hover .acciones .boton, .archivos .acciones .boton:focus-visible { opacity: 1; }
+.clip .im { border-radius: 7px; }
+.clip:hover .im { transform: translateY(-2px); }
+.clip[aria-current="true"] .im { box-shadow: 0 0 0 2px var(--acento), 0 10px 22px -12px rgba(255, 106, 64, 0.9); outline-color: transparent; }
+.clip .quitar { display: grid; opacity: 0; transition: opacity 160ms; }
+.clip:hover .quitar, .clip .quitar:focus-visible { opacity: 1; }
+.agregar-clip { border-radius: 7px; transition: all 200ms var(--ease-salida); }
+.agregar-clip:hover { border-color: var(--acento); color: var(--acento); background: rgba(255, 122, 82, 0.05); }
+
+/* ---------- visor: el corte antes/después brilla ---------- */
+.lienzo .corte { box-shadow: 0 0 10px rgba(255, 122, 82, 0.8); }
+.lienzo .corte::after { border-radius: 8px; background: linear-gradient(180deg, #ff9471, var(--acento)); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55), 0 0 14px rgba(255, 122, 82, 0.6); }
+.rotulo { backdrop-filter: blur(8px); background: rgba(16, 13, 13, 0.55); border-radius: 6px; }
+.calculando { backdrop-filter: blur(3px); animation: aparecer 200ms var(--ease-salida); }
+.calculando div { background: var(--vidrio-fuerte); backdrop-filter: blur(16px); border-radius: 10px; box-shadow: var(--sombra-flota); }
+
+::-webkit-scrollbar-thumb { background: rgba(255, 236, 228, 0.12); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 122, 82, 0.45); }
+
+/* =====================================================================================
+   Ventanas estrechas: la mesa se reacomoda.
+   ===================================================================================== */
+@media (max-width: 1100px) {
+  .seccion { grid-template-columns: 1fr 264px; }
+}
+@media (max-width: 820px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) 58px; }
+  .riel { grid-row: 2; flex-direction: row; justify-content: center; padding: 0 12px; gap: 6px; border-right: 0; border-top: 1px solid var(--linea); }
+  .riel .marca { margin: 0 auto 0 0; }
+  .riel .abajo { margin: 0 0 0 auto; }
+  .riel .ficha { top: 9px; left: 0; }
+  .riel .ficha::before { left: 11px; top: auto; bottom: -9px; width: 18px; height: 3px; border-radius: 3px 3px 0 0; }
+  .seccion { grid-row: 1; grid-template-columns: 1fr; grid-template-rows: 42px minmax(280px, 1fr) auto auto; overflow-y: auto; min-height: 0; }
+  .barra { grid-column: 1; }
+  .barra .ruta { display: none; }
+  .inspector { grid-column: 1; grid-row: 3; border-left: 0; border-top: 1px solid var(--linea); min-height: auto; }
+  .inspector .cuerpo { flex: none; overflow: visible; mask-image: none; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .galeria-filtros { flex-wrap: wrap; }
+  .galeria-filtros .esp, .galeria-filtros > .tenue { display: none; }
+  .franja { grid-row: 4; }
+  .grande-fondo { padding: 10px; }
+  .grande-pie { flex-wrap: wrap; }
+  .grande-pie .botones { flex-wrap: wrap; }
+}
+@media (max-width: 480px) {
+  .galeria { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); padding: 10px; }
+  .riel button { width: 44px; height: 44px; }
+}
+
+/* menos movimiento: sin desplazamientos, destellos ni desenfoques; los cambios de estado se ven igual */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
+  .pieza .im.revelada { animation: aparecer 240ms both !important; }
+  .vacio .marco-soltar::after, .boton.principal::after, .avance .barra-larga b::after, .barrita b::after { display: none !important; }
+}

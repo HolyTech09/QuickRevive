@@ -1,5 +1,7 @@
 # Agenda de investigación: problemas de recuperación forense planteados como programación entera
 
+**Español** · [English](../en/07_optimization_agenda.md)
+
 **Serie técnica QuickRevive, artículo 7 (agenda; hechos E1, §5, y E3, §5.5; la voraz de E1 está en la aplicación, §4.2; Gurobi, no)**
 
 ## Resumen

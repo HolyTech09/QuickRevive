@@ -1,5 +1,7 @@
 # E2: reunir fotos JPEG en trozos sin marcas de reinicio
 
+**Español** · [English](README.en.md)
+
 Experimento E2 del [artículo 8](../../docs/articulos/08_reensamblado_sin_marcas.md): mide el
 método secuencial de la aplicación (`reensamblar_jpeg.Secuencial`) con fotos sin RST.
 

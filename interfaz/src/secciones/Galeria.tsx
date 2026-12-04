@@ -38,7 +38,7 @@ export default function Galeria({ piezas }: { piezas: Resultado[] }) {
         <span className="tenue">Doble clic para verla en grande</span>
       </div>
       <div className="galeria">
-        {vistas.map((h, i) => <Pieza key={h.salida ?? h.origen + i} h={h} abrir={() => setAbierta(i)} />)}
+        {vistas.map((h, i) => <Pieza key={h.salida ?? h.origen + i} h={h} orden={i} abrir={() => setAbierta(i)} />)}
         {!vistas.length && <p className="tenue">Nada con este filtro.</p>}
       </div>
       {actual && <Grande h={actual} pos={abierta!} total={vistas.length} cerrar={() => setAbierta(null)}
@@ -47,7 +47,7 @@ export default function Galeria({ piezas }: { piezas: Resultado[] }) {
   );
 }
 
-function Pieza({ h, abrir }: { h: Resultado; abrir: () => void }) {
+function Pieza({ h, orden, abrir }: { h: Resultado; orden: number; abrir: () => void }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [mini, setMini] = useState<string | null>(h.miniatura);
   useEffect(() => {
@@ -64,7 +64,10 @@ function Pieza({ h, abrir }: { h: Resultado; abrir: () => void }) {
   return (
     <button ref={ref} className="pieza" title={`${nombre(h)}\n${h.detalle}`} onDoubleClick={abrir}
       onKeyDown={(e) => e.key === "Enter" && abrir()}>
-      <span className="im" style={{ backgroundImage: mini ? `url(${mini})` : undefined }}>
+      {/* «revelada»: la foto aparece como en el cuarto oscuro; las que llegan juntas (al
+          cambiar de filtro) lo hacen escalonadas, sin pasar de medio segundo de espera */}
+      <span className={mini ? "im revelada" : "im"} style={{ backgroundImage: mini ? `url(${mini})` : undefined,
+        ["--retraso" as string]: `${Math.min(orden, 16) * 30}ms` }}>
         {!mini && <Icono n={h.clase === "video" ? "video" : h.clase === "foto" ? "foto" : "archivo"} t={26} />}
         {h.clase === "video" && mini && <span className="marca-video"><Icono n="video" t={12} /></span>}
         <EstadoArchivo estado={h.estado} />

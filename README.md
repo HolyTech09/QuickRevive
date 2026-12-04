@@ -1,5 +1,7 @@
 # QuickRevive
 
+**Español** · [English](README.en.md)
+
 (Antes se llamaba «Recuperador».)
 
 Programa de escritorio para Windows que rescata fotos y videos de una tarjeta dañada,
@@ -8,10 +10,9 @@ no sube ni descarga nada.
 
 ![QuickRevive: sección Mejorar con el visor antes/después](docs/captura_mejorar_web.png)
 
-## Documentación técnica
+## Documentación
 
-Cada parte está escrita como un artículo corto con método, evaluación medida, fallos, lecciones,
-*red/green flags* y caminos descartados: **[serie técnica](docs/articulos/README.md)**.
+Cómo funciona cada parte y cómo se probó: **[docs/articulos](docs/articulos/README.md)**.
 
 | # | Artículo |
 |---|---|
@@ -22,7 +23,8 @@ Cada parte está escrita como un artículo corto con método, evaluación medida
 | 4 | [Mejora de video y foto](docs/articulos/04_mejora_de_video_y_foto.md) |
 | 5 | [Agudos para sonido de 8 kHz](docs/articulos/05_extension_de_banda_de_audio.md) |
 | 6 | [Ingeniería de la aplicación](docs/articulos/06_ingenieria_de_la_aplicacion.md) |
-| 7 | [Agenda de optimización (Gurobi)](docs/articulos/07_agenda_optimizacion_gurobi.md) |
+| 7 | [Reunir fotos en trozos](docs/articulos/07_agenda_optimizacion_gurobi.md) |
+| 8 | [Fotos en trozos sin marcas](docs/articulos/08_reensamblado_sin_marcas.md) |
 
 El diseño general está en [docs/DISENO.md](docs/DISENO.md).
 
@@ -150,7 +152,9 @@ Mientras trabaja se ve el avance y, cuando ya se puede calcular, cuánto falta m
   fotos seguidas de la misma escena se pueden confundir y no hay forma de confirmarlo. Con
   muchos trozos, o con trozos muy lejos unos de otros en la tarjeta, puede quedar a medias.
 - Daños dentro de una foto JPG que sigue teniendo forma de JPG válido: puede salir completa
-  con una franja mala. En videos largos solo se comprueban el principio y el final al
+  con una franja mala. Lo mismo pasa, rara vez, en una tarjeta formateada si tras el inicio de
+  una foto venía un trozo de otra de la misma cámara: puede salir completa y mezclada (5 de 720
+  en las pruebas). En videos largos solo se comprueban el principio y el final al
   recuperar de tarjeta.
 - Los RAW no se revelan: se copian tal cual o se rescata su vista previa. HEIC, AVIF y
   CR3 se recuperan de la tarjeta, pero no se pueden reparar ni convertir.

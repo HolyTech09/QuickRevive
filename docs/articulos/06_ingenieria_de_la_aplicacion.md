@@ -1,5 +1,7 @@
 # 6. Ingeniería de la aplicación: capas, trabajos, ventana web local y distribución en Windows
 
+**Español** · [English](../en/06_application_engineering.md)
+
 *Serie técnica de QuickRevive · artículo 6 · ingeniería de software*
 
 ## Resumen

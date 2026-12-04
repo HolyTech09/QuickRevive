@@ -1,5 +1,7 @@
 # Mejora de video y foto: clásico, Real-ESRGAN y RealBasicVSR
 
+**Español** · [English](../en/04_video_and_photo_enhancement.md)
+
 *Serie técnica de QuickRevive, artículo 4.*
 
 ## Resumen

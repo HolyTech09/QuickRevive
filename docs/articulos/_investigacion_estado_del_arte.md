@@ -1,5 +1,7 @@
 # Investigación: proyectos open source parecidos a QuickRevive
 
+**Español** · [English](../en/00_state_of_the_art.md)
+
 Fecha: 2026-12-03. Datos de estrellas, lenguaje, licencia y última actividad (`pushed_at`) sacados de la API pública de GitHub (`api.github.com/repos/...`, sin autenticar) cuando fue posible. Los demás datos vienen de los README o páginas oficiales. No se descargó ni ejecutó código de ningún repositorio y no se envió ningún dato del usuario.
 
 Cómo leer las licencias si quisiéramos **copiar código** dentro de QuickRevive:

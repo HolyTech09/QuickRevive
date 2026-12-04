@@ -56,7 +56,7 @@ export default function Recuperar({ arranque, visible, ocupada }:
         {halladas.length ? (
           <Galeria piezas={halladas} />
         ) : (
-          <div className="vacio"><div>
+          <div className={activo ? "vacio buscando" : "vacio"}><div>
             <div className="marco-soltar"><Icono n="tarjeta" t={28} /></div>
             <h3>{activo ? "Buscando…" : "Conecta la tarjeta de la cámara"}</h3>
             <p>{activo ? "Las fotos y videos aparecerán aquí en cuanto se guarden."

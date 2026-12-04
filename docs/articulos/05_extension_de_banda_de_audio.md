@@ -1,5 +1,7 @@
 # Agudos para sonido de 8 kHz: réplica de banda espectral calibrada frente a excitador armónico
 
+**Español** · [English](../en/05_audio_bandwidth_extension.md)
+
 **Serie técnica QuickRevive, artículo 5**
 
 ## Resumen

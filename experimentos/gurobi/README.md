@@ -1,5 +1,7 @@
 # Experimentos con optimización (artículo 7)
 
+**Español** · [English](README.en.md)
+
 Código de los experimentos de [docs/articulos/07_agenda_optimizacion_gurobi.md](../../docs/articulos/07_agenda_optimizacion_gurobi.md).
 La aplicación **no** depende de nada de esta carpeta.
 

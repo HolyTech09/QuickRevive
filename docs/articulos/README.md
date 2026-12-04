@@ -1,9 +1,8 @@
-# QuickRevive: serie técnica
+# QuickRevive: documentación
 
-Cada parte de QuickRevive se documenta como un artículo científico corto: qué problema
-resuelve, cómo lo formalizamos, qué algoritmo usamos y por qué, cómo lo medimos y **qué salió
-mal**. La idea es que alguien pueda reproducir cada resultado con el código y las pruebas del
-repositorio, y aprender también de los caminos que no funcionaron.
+**Español** · [English](../en/README.md)
+
+Cómo funciona cada parte, cómo se probó y qué no funcionó.
 
 | # | Artículo | Tema |
 |---|---|---|

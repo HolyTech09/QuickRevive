@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type Arranque } from "./api";
 import { Icono } from "./componentes";
 import Convertir from "./secciones/Convertir";
@@ -31,12 +31,28 @@ export default function App() {
   const marcar = useCallback((id: string) => (b: boolean) => setOcupadas((o) => (o[id] === b ? o : { ...o, [id]: b })), []);
   const [marcadores] = useState(() => Object.fromEntries(SECCIONES.map((s) => [s.id, marcar(s.id)])));
 
+  // la ficha coral del riel se desliza hasta el botón de la sección elegida (vertical u
+  // horizontal según el ancho de la ventana)
+  const ficha = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const colocar = () => {
+      const f = ficha.current;
+      const b = f?.parentElement?.querySelector<HTMLElement>(`[data-seccion="${actual}"]`);
+      if (!f || !b) return;
+      f.style.transform = `translate(${b.offsetLeft - f.offsetLeft}px, ${b.offsetTop - f.offsetTop}px)`;
+    };
+    colocar();
+    window.addEventListener("resize", colocar);
+    return () => window.removeEventListener("resize", colocar);
+  }, [actual]);
+
   return (
     <div className="app">
       <nav className="riel" aria-label="Secciones">
         <div className="marca" title="QuickRevive"><img src="./quickrevive.png" alt="QuickRevive" width={30} height={30} /></div>
+        <span className="ficha" aria-hidden="true" ref={ficha} />
         {SECCIONES.map((s) => (
-          <button key={s.id} aria-current={actual === s.id ? "page" : undefined} aria-label={s.nombre} title={s.nombre}
+          <button key={s.id} data-seccion={s.id} aria-current={actual === s.id ? "page" : undefined} aria-label={s.nombre} title={s.nombre}
             onClick={() => setActual(s.id)}>
             <Icono n={s.icono} t={20} />
             {ocupadas[s.id] && <span className="punto" title="Trabajando" />}

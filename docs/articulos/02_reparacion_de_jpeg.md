@@ -1,5 +1,7 @@
 # Reparación de JPEG: fotos truncadas, sin cabecera o con datos rotos a mitad
 
+**Español** · [English](../en/02_jpeg_repair.md)
+
 *Serie técnica de QuickRevive, artículo 2.*
 
 ## Resumen

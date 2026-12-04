@@ -1,5 +1,7 @@
 # Reunir fotos JPEG en trozos sin marcas que las aten: clusters sin marcador, fotos sin RST y empalmes falsos
 
+**Español** · [English](../en/08_reassembly_without_markers.md)
+
 **Serie técnica QuickRevive, artículo 8 (continúa el §4.2 del [artículo 7](07_agenda_optimizacion_gurobi.md); todo lo descrito está en la aplicación)**
 
 ## Resumen

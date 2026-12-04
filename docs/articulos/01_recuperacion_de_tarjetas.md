@@ -1,5 +1,7 @@
 # 1. Recuperación de fotos y videos de tarjetas SD dañadas: copia por fases, FAT tolerante y búsqueda por firmas con validación
 
+**Español** · [English](../en/01_card_recovery.md)
+
 *Serie técnica de QuickRevive, artículo 1. Todo lo que se afirma aquí remite a una función del
 repositorio, a una prueba o a una medición descrita en la sección 6.*
 
@@ -361,8 +363,16 @@ defecto de la búsqueda: el tamaño coincide al byte, y el daño está dentro de
 **Lo que no se midió.** No hay medida de: el rendimiento de la copia sobre una tarjeta física
 que esté fallando (solo con el simulador; el único contacto con Windows real es
 `test_windows_suelta_de_verdad_una_lectura_bloqueada`); la precisión y la exhaustividad sobre
-un corpus fragmentado; una comparación directa con PhotoRec sobre la misma imagen; ni el
-hardware exacto de los tiempos anteriores.
+un corpus fragmentado real; ni el hardware exacto de los tiempos anteriores.
+
+**Frente a PhotoRec (E4, [experimentos/comparativa](../../experimentos/comparativa/README.md)).**
+En la tarjeta Nikon las dos herramientas sacan las mismas 116 fotos, byte a byte (PhotoRec
+guarda además 505 JPEG más, que no se revisaron; lo más probable es que sean las vistas
+previas internas). En tarjetas sintéticas formateadas con fotos en trozos, PhotoRec saca solo
+las que quedaron seguidas (22–78 %) y QuickRevive las reúne (82–100 %). **Límite conocido:** en
+5 de 720 fotos sintéticas el tallado contiguo dio por buena (OK) una mezcla de dos fotos de la
+misma cámara: tras la cabecera seguía un cluster de la otra y el Huffman se resincroniza. Los
+cuatro detectores probados confunden estas mezclas con fotos reales (detalle en E4).
 
 ## 7. Discusión
 
@@ -469,8 +479,8 @@ hardware exacto de los tiempos anteriores.
    completo está en el artículo 7.
 4. Inferir el tamaño del cluster por MCD cuando no haya un arranque legible. (Conectar
    `enlace_sospechoso` ya está hecho, §7.)
-5. **Banco de pruebas comparativo** con PhotoRec sobre imágenes con fragmentación y sectores
-   malos sintéticos, con precisión, exhaustividad y tiempo.
+5. ~~Banco de pruebas comparativo con PhotoRec~~: hecho con fragmentación sintética (E4,
+   arriba). Falta con sectores malos.
 
 ## 10. Referencias
 
