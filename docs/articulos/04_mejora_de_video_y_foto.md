@@ -61,6 +61,12 @@ energía de alta frecuencia. La nitidez posterior (`cas`) multiplica frecuencias
 banda. Por eso la propia aplicación lo dice al usuario cuando agranda más de ×2 con el método
 clásico (`mejorar.py:_resumen`: «agrandar no inventa detalle»).
 
+En fotos la IA solo actúa si hay que agrandar (`mejorar_foto.py`: `if ia and agrandar`). Una foto de
+cámara que ya llega al tamaño pedido (por ejemplo 4000×3000 a 4K) conserva su tamaño y solo se le
+quita ruido, así que IA y clásico salen casi iguales. La vista previa devuelve el tamaño original
+(`ancho_original`, `alto_original`) y la interfaz avisa de este caso en lugar de dejar que el usuario
+busque una diferencia que no existe.
+
 **Qué hace una red.** Una red de superresolución aprende `f_θ(y) ≈ argmax_x p(x | y)` (o algo entre
 la media y la moda, según la pérdida) a partir de pares sintéticos `(x, y)` generados con
 degradaciones como (1). El *a priori* son los datos de entrenamiento: la red **sí** rellena la

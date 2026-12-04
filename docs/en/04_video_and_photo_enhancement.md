@@ -62,6 +62,12 @@ least high-frequency energy. The subsequent sharpening (`cas`) multiplies freque
 band either. That is why the application itself tells the user so when upscaling more than ×2 with the
 classic method (`mejorar.py:_resumen`: «agrandar no inventa detalle» (upscaling does not invent detail)).
 
+For photos, the AI acts only when upscaling is needed (`mejorar_foto.py`: `if ia and agrandar`). A
+camera photo that already reaches the requested size (for example 4000×3000 at 4K) keeps its size and
+is only denoised, so AI and classic come out almost the same. The preview returns the original size
+(`ancho_original`, `alto_original`) and the interface warns about this case instead of leaving the user
+to look for a difference that is not there.
+
 **What a network does.** A super-resolution network learns `f_θ(y) ≈ argmax_x p(x | y)` (or something between
 the mean and the mode, depending on the loss) from synthetic pairs `(x, y)` generated with
 degradations like (1). The *prior* is the training data: the network **does** fill the

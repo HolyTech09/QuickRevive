@@ -92,6 +92,11 @@ export default function Mejorar({ arranque, visible, ocupada }:
 
   const totalSeg = clips.reduce((s, c) => s + largo(c), 0);
   const nFotos = clips.filter((c) => c.clase === "foto").length, nVideos = clips.length - nFotos;
+  // solo fotos: no hay sonido ni cuadros vecinos, así que esas opciones sobran
+  const soloFotos = clips.length > 0 && nVideos === 0;
+  // la foto (o el video) ya llega al tamaño final: no se agranda, y sin agrandar la IA no actúa
+  const sinAgrandar = !!vista?.ancho_original && !!vista.ancho &&
+    vista.ancho_original >= vista.ancho && (vista.alto_original ?? 0) >= (vista.alto ?? 0);
   const estimado = totalSeg * RITMO[opciones.metodo] + nFotos * POR_FOTO[opciones.metodo];
   const queMejorar = [nVideos ? contar(nVideos, "video", "videos") : "", nFotos ? contar(nFotos, "foto", "fotos") : ""].filter(Boolean).join(" y ");
   const quitar = (i: number) => {
@@ -122,7 +127,7 @@ export default function Mejorar({ arranque, visible, ocupada }:
     { valor: "clasico" as const, titulo: "Clásico", detalle: "Quita ruido y agranda con filtros. No inventa detalle.", dato: "×0.9" },
     { valor: "ia" as const, titulo: "IA", detalle: "Reconstruye bordes y textura cuadro a cuadro.", dato: "×9", desactivada: arranque.ia },
     { valor: "ia_video" as const, titulo: "IA de video", detalle: "Junta cuadros vecinos: recupera caras y letras. La piel puede verse pintada.",
-      dato: "×100", desactivada: arranque.ia_video },
+      dato: "×100", desactivada: arranque.ia_video || (soloFotos ? "Solo para videos: una foto no tiene cuadros vecinos." : "") },
   ];
 
   return (
@@ -139,7 +144,7 @@ export default function Mejorar({ arranque, visible, ocupada }:
       <div className={`trabajo-area${encima ? " soltando" : ""}`}>
         {clip ? (
           <Visor vista={vista} calculando={calculando} textoCalculo={clip.clase === "foto" ? "Mejorando la foto…" : CALCULO_VISTA[opciones.metodo]}
-            metodo={opciones.metodo} info={clip.info} segundo={segundo} setSegundo={setSegundo}
+            metodo={opciones.metodo} sinAgrandar={sinAgrandar} info={clip.info} segundo={segundo} setSegundo={setSegundo}
             tramo={clip.tramo ?? null} bloqueado={activo} esFoto={clip.clase === "foto"}
             setTramo={(tr) => setClips((cs) => cs.map((c, k) => (k === actual ? { ...c, tramo: tr } : c)))} />
         ) : (
@@ -159,12 +164,19 @@ export default function Mejorar({ arranque, visible, ocupada }:
             <Segmentado etiqueta="Tamaño final" valor={resolucion} cambiar={setResolucion}
               opciones={[["igual", "Igual"], ["1080p", "1080p"], ["4K", "4K"]]} />
           </Grupo>
-          <Grupo titulo="Cómo agrandar" nota={`×N = veces la duración del video que tarda${arranque.tarjeta_grafica ? ", usando tu tarjeta gráfica" : " (sin tarjeta gráfica compatible: irá más lento)"}.`}>
-            <Opciones etiqueta="Cómo agrandar" valor={opciones.metodo} cambiar={setMetodo} opciones={metodos} />
+          <Grupo titulo="Cómo agrandar" nota={sinAgrandar && vista
+            ? <span className="nota-aviso"><Icono n="info" t={14} /><span>{clip?.clase === "foto" ? "Esta foto" : "Este video"} ya
+              mide {vista.ancho_original}×{vista.alto_original}: {resolucion === "igual" ? "con «Igual»" : `a ${resolucion}`} no se agranda.
+              La IA solo actúa al agrandar; aquí solo se quita ruido, por eso el cambio es leve.</span></span>
+            : soloFotos ? `Cada foto tarda unos segundos${arranque.tarjeta_grafica ? ", usando tu tarjeta gráfica" : " (sin tarjeta gráfica compatible: irá más lento)"}.`
+            : `×N = veces la duración del video que tarda${arranque.tarjeta_grafica ? ", usando tu tarjeta gráfica" : " (sin tarjeta gráfica compatible: irá más lento)"}.`}>
+            <Opciones etiqueta="Cómo agrandar" valor={soloFotos && opciones.metodo === "ia_video" ? "ia" : opciones.metodo}
+              cambiar={setMetodo} opciones={soloFotos
+                ? metodos.map((m) => ({ ...m, dato: m.valor === "ia_video" ? undefined : `~${POR_FOTO[m.valor]} s` })) : metodos} />
           </Grupo>
           <Grupo titulo="Limpiar">
             <Interruptor titulo="Imagen" detalle="Grano, ruido y rayas de entrelazado" activo={limpiarImagen} cambiar={setLimpiarImagen} />
-            <Interruptor titulo="Sonido" detalle={clip?.info?.sonido && clip.info.frecuencia <= 16000 ? "Siseo, chasquidos y zumbido; volumen parejo; le devuelve agudos (sonido apagado)" : "Siseo, chasquidos y zumbido; volumen parejo"} activo={limpiarSonido} cambiar={setLimpiarSonido} />
+            {!soloFotos && <Interruptor titulo="Sonido" detalle={clip?.info?.sonido && clip.info.frecuencia <= 16000 ? "Siseo, chasquidos y zumbido; volumen parejo; le devuelve agudos (sonido apagado)" : "Siseo, chasquidos y zumbido; volumen parejo"} activo={limpiarSonido} cambiar={setLimpiarSonido} />}
           </Grupo>
           <Grupo titulo="Guardar en">
             <SelectorCarpeta ruta={salida} cambiar={setSalida} vacio="Carpeta para los mejorados" />
@@ -229,8 +241,8 @@ export default function Mejorar({ arranque, visible, ocupada }:
 }
 
 // ------------------------------------------------------------------ visor antes / después
-function Visor({ vista, calculando, textoCalculo, metodo, info, segundo, setSegundo, tramo, setTramo, bloqueado, esFoto }: {
-  vista: Vista | null; calculando: boolean; textoCalculo: string; metodo: OpcionesMejora["metodo"];
+function Visor({ vista, calculando, textoCalculo, metodo, sinAgrandar, info, segundo, setSegundo, tramo, setTramo, bloqueado, esFoto }: {
+  vista: Vista | null; calculando: boolean; textoCalculo: string; metodo: OpcionesMejora["metodo"]; sinAgrandar: boolean;
   info?: InfoVideo | null; segundo: number | null; setSegundo: (s: number) => void;
   tramo: [number, number] | null; setTramo: (t: [number, number] | null) => void; bloqueado: boolean; esFoto: boolean;
 }) {
@@ -240,6 +252,26 @@ function Visor({ vista, calculando, textoCalculo, metodo, info, segundo, setSegu
   const [cien, setCien] = useState(false);
   const [desp, setDesp] = useState({ x: 0, y: 0 });
   const [cursor, setCursor] = useState<number | null>(null);
+  // Mantener pulsado (botón o barra espaciadora): se ve la imagen original entera y al soltar
+  // vuelve la mejorada. El parpadeo entre las dos delata cambios que la cortina no deja ver.
+  const [original, setOriginal] = useState(false);
+  useEffect(() => {
+    if (!vista?.antes) return;
+    // la barra espaciadora sigue pulsando botones y escribiendo donde haya foco
+    const escribiendo = (e: KeyboardEvent) => e.target instanceof HTMLElement &&
+      (/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName) || !!e.target.getAttribute("role"));
+    const baja = (e: KeyboardEvent) => { if (e.code === "Space" && !escribiendo(e)) { e.preventDefault(); setOriginal(true); } };
+    const sube = (e: KeyboardEvent) => { if (e.code === "Space") setOriginal(false); };
+    const fuera = () => setOriginal(false);
+    window.addEventListener("keydown", baja);
+    window.addEventListener("keyup", sube);
+    window.addEventListener("blur", fuera);
+    return () => { window.removeEventListener("keydown", baja); window.removeEventListener("keyup", sube); window.removeEventListener("blur", fuera); };
+  }, [vista?.antes]);
+  // Lupa doble: al pasar el ratón, el mismo punto al 100 % en el original y en el mejorado.
+  // Ajustada a la ventana, una foto grande se ve varias veces más chica y el detalle no se nota.
+  const [lupa, setLupa] = useState(true);
+  const [raton, setRaton] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => {
     const el = caja.current;
     if (!el) return;
@@ -281,7 +313,19 @@ function Visor({ vista, calculando, textoCalculo, metodo, info, segundo, setSegu
   };
   const dur = info?.duracion ?? vista?.duracion ?? 0;
   const s = cursor ?? segundo ?? vista?.segundo ?? 0;
-  const nombre = esFoto ? { clasico: "CLÁSICO", ia: "IA", ia_video: "IA" }[metodo] : { clasico: "CLÁSICO", ia: "IA", ia_video: "IA DE VIDEO" }[metodo];
+  const nombre = sinAgrandar ? "SOLO LIMPIEZA" : esFoto ? { clasico: "CLÁSICO", ia: "IA", ia_video: "IA" }[metodo]
+    : { clasico: "CLÁSICO", ia: "IA", ia_video: "IA DE VIDEO" }[metodo];
+  // la lupa: punto de la imagen bajo el ratón (en píxeles de la imagen final)
+  const LADO = 170;
+  const e100 = 1 / (window.devicePixelRatio || 1);
+  const verLupa = lupa && !cien && !original && !!vista?.antes && !!raton && escala > 0 && escala < e100 * 0.9;
+  const px = raton ? (raton.x - pos.x) / escala : 0, py = raton ? (raton.y - pos.y) / escala : 0;
+  const fondo = (src: string) => ({
+    backgroundImage: `url(${src})`, backgroundSize: `${iw * e100}px ${ih * e100}px`,
+    backgroundPosition: `${LADO / 2 - px * e100}px ${LADO / 2 - py * e100}px`,
+  });
+  const lupaX = raton ? Math.min(tam.w - 2 * LADO - 22, raton.x + 24) : 0;
+  const lupaY = raton ? Math.min(tam.h - LADO - 36, Math.max(8, raton.y - LADO / 2)) : 0;
   // tramo: marcar inicio y fin en el momento que se está viendo
   const fijar = (a: number, b: number) => {
     if (b - a < 0.5) return;
@@ -293,15 +337,24 @@ function Visor({ vista, calculando, textoCalculo, metodo, info, segundo, setSegu
   return (
     <div className="visor">
       <div ref={caja} className={`lienzo${cien ? " al-cien mover" : ""}`} onPointerDown={vista ? alPulsar : undefined}
-        onDoubleClick={cambiarCien}>
+        onDoubleClick={cambiarCien}
+        onPointerMove={(e) => { const r = caja.current!.getBoundingClientRect(); setRaton({ x: e.clientX - r.left, y: e.clientY - r.top }); }}
+        onPointerLeave={() => setRaton(null)}>
         {vista?.antes && (
           <div className="imagenes" style={{ width: w, height: h, transform: `translate(${pos.x}px, ${pos.y}px)` }}>
             <img src={vista.antes} alt="Original" />
-            <img src={vista.despues} alt="Mejorado" style={{ clipPath: `inset(0 0 0 ${corte * 100}%)` }} />
+            <img src={vista.despues} alt="Mejorado" style={{ clipPath: `inset(0 0 0 ${original ? 100 : corte * 100}%)` }} />
           </div>
         )}
-        {vista?.antes && <div className="corte" style={{ left: xCorte }} />}
-        {vista?.antes && <><span className="rotulo izq">ORIGINAL</span><span className="rotulo der">{nombre}</span></>}
+        {vista?.antes && !original && <div className="corte" style={{ left: xCorte }} />}
+        {vista?.antes && (original ? <span className="rotulo centro">ORIGINAL · suelta para ver {nombre.toLowerCase()}</span>
+          : <><span className="rotulo izq">ORIGINAL</span><span className="rotulo der">{nombre}</span></>)}
+        {verLupa && px >= 0 && py >= 0 && px <= iw && py <= ih && (
+          <div className="lupa" style={{ left: lupaX, top: lupaY }} aria-hidden="true">
+            <div><span style={{ ...fondo(vista!.antes!), width: LADO, height: LADO }} /><small>Original</small></div>
+            <div><span style={{ ...fondo(vista!.despues!), width: LADO, height: LADO }} /><small>{nombre.charAt(0) + nombre.slice(1).toLowerCase()} · 100 %</small></div>
+          </div>
+        )}
         {calculando && <div className="calculando"><div><span className="giro" />{textoCalculo}</div></div>}
       </div>
       <div className="controles-visor">
@@ -326,6 +379,14 @@ function Visor({ vista, calculando, textoCalculo, metodo, info, segundo, setSegu
         <span className="tc" title={tramo ? "Solo se mejora este tramo" : "Se mejora el video entero"}>
           {tramo ? `✂ ${duracion(tramo[0])}–${duracion(tramo[1])}` : "video entero"}</span>
         </>}
+        <button className={`boton chico mantener${original ? " activo" : ""}`} disabled={!vista?.antes}
+          title="Mantén pulsado (o la barra espaciadora) para ver la imagen original entera"
+          onPointerDown={(e) => { (e.target as Element).setPointerCapture(e.pointerId); setOriginal(true); }}
+          onPointerUp={() => setOriginal(false)} onPointerCancel={() => setOriginal(false)}>
+          Mantén para comparar <kbd>espacio</kbd></button>
+        <button className="boton solo-icono" aria-pressed={lupa} disabled={cien}
+          title={lupa ? "Quitar la lupa" : "Lupa: el punto bajo el ratón al 100 %, original y mejorado"}
+          onClick={() => setLupa(!lupa)}><Icono n="lupa" /></button>
         <button className="boton solo-icono" title={cien ? "Ajustar a la ventana" : "Ver al 100 % (doble clic en la imagen)"}
           aria-pressed={cien} onClick={cambiarCien}><Icono n={cien ? "ajustar" : "cien"} /></button>
         {vista?.tardo != null && <span className="tc">vista en {vista.tardo.toFixed(1)} s</span>}

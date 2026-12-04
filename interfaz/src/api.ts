@@ -24,6 +24,8 @@ export interface OpcionesMejora {
 export interface Vista {
   ok: boolean; mensaje?: string; antes?: string; despues?: string; ancho?: number; alto?: number;
   segundo?: number; duracion?: number; tardo?: number;
+  /** tamaño del original (con píxeles cuadrados): si ya llega al tamaño final, no se agranda */
+  ancho_original?: number; alto_original?: number;
 }
 export interface Arranque {
   ia: string; ia_video: string; tarjeta_grafica: boolean;
@@ -98,6 +100,7 @@ function simulada(): Api {
   const ejemplos: Archivo[] = [
     { ruta: "E:\\DCIM\\100NIKON\\nikon_original.avi", nombre: "nikon_original.avi", tam: 8_600_000, tam_legible: "8.2 MB", clase: "video" },
     { ruta: "E:\\DCIM\\100NIKON\\DSCN4037.AVI", nombre: "DSCN4037.AVI", tam: 101_500_000, tam_legible: "96.8 MB", clase: "video" },
+    { ruta: "E:\\DCIM\\100NIKON\\DSCN4040.JPG", nombre: "DSCN4040.JPG", tam: 2_600_000, tam_legible: "2.5 MB", clase: "foto" },
   ];
   return {
     async arranque() {
@@ -124,11 +127,15 @@ function simulada(): Api {
         : { ancho: 640, alto: 480, fps: 30, duracion: 9.07, codec: "mjpeg", sonido: "pcm_u8", frecuencia: 8000, entrelazado: false };
     },
     async miniatura() { return "muestra/mini.jpg"; },
-    async vista_previa(_ruta, op, segundo) {
+    async vista_previa(ruta, op, segundo) {
       await espera(op.metodo === "ia_video" ? 1800 : op.metodo === "ia" ? 900 : 300);
+      // una foto simulada de 4000×3000: ya llega a 4K, así que no se agranda
+      if (!/\.(avi|mp4|mov|mkv)$/i.test(ruta))
+        return { ok: true, antes: "muestra/antes.jpg", despues: "muestra/despues.jpg", ancho: 4000, alto: 3000,
+          segundo: 0, duracion: 0, tardo: 3.8, ancho_original: 4000, alto_original: 3000 };
       const alto = op.resolucion === "4K" ? 2160 : op.resolucion === "1080p" ? 1080 : 480;
       return { ok: true, antes: "muestra/antes.jpg", despues: "muestra/despues.jpg", ancho: Math.round(alto * 4 / 3), alto,
-        segundo: segundo ?? 3.6, duracion: 9.07, tardo: 1.2 };
+        segundo: segundo ?? 3.6, duracion: 9.07, tardo: 1.2, ancho_original: 640, alto_original: 480 };
     },
     async empezar(clase, datos) {
       const id = `${clase}-${++n}`;

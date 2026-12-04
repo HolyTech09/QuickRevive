@@ -109,12 +109,14 @@ def vista_previa_foto(ruta: Path, opciones: mj.OpcionesMejora) -> dict:
     destino = (despues.shape[1], despues.shape[0])
     return {"antes": _jpeg(_a_tamano(original, destino, "bicubic")), "despues": _jpeg(despues),
             "ancho": destino[0], "alto": destino[1], "segundo": 0.0, "duracion": 0.0,
+            "ancho_original": int(original.shape[1]), "alto_original": int(original.shape[0]),
             "tardo": time.monotonic() - t0}
 
 
 def vista_previa(ruta: Path, opciones: mj.OpcionesMejora, segundo: Optional[float] = None,
                  cancel: Optional[Cancelador] = None) -> dict:
-    """{antes, despues (data URI JPEG al tamaño final), ancho, alto, segundo, duracion, tardo}."""
+    """{antes, despues (data URI JPEG al tamaño final), ancho, alto, segundo, duracion,
+    ancho_original, alto_original, tardo}."""
     t0 = time.monotonic()
     ruta = Path(ruta)
     v = mj._examinar(ruta, cancel)
@@ -157,4 +159,5 @@ def vista_previa(ruta: Path, opciones: mj.OpcionesMejora, segundo: Optional[floa
         grandes = _red_video().tramo(cuadros, textura, cancel)
         despues = _a_tamano(grandes[centro], destino)
     return {"antes": _jpeg(antes), "despues": _jpeg(despues), "ancho": destino[0], "alto": destino[1],
-            "segundo": segundo, "duracion": dur, "tardo": time.monotonic() - t0}
+            "segundo": segundo, "duracion": dur, "ancho_original": w0, "alto_original": int(v.alto),
+            "tardo": time.monotonic() - t0}

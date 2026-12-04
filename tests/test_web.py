@@ -193,6 +193,8 @@ def test_vista_previa_al_tamano_final(tmp_path):
     api = _Api()
     v = api.vista_previa(str(video), {"resolucion": "1080p", "metodo": "clasico"}, 1.0)
     assert v["ok"] and (v["ancho"], v["alto"]) == (1440, 1080)
+    # el original es más chico que la salida: la interfaz sabe que sí se agranda
+    assert (v["ancho_original"], v["alto_original"]) == (160, 120)
     for clave in ("antes", "despues"):
         datos = base64.b64decode(v[clave].split(",", 1)[1])
         assert Image.open(io.BytesIO(datos)).size == (1440, 1080)
@@ -365,6 +367,12 @@ def test_mejorar_fotos_y_su_vista_previa(tmp_path):
     api = _Api()
     v = api.vista_previa(str(foto), {"resolucion": "1080p", "metodo": "clasico"})
     assert v["ok"] and (v["ancho"], v["alto"]) == (1440, 1080) and v["duracion"] == 0
+    assert (v["ancho_original"], v["alto_original"]) == (320, 240)
+    # una foto que ya llega al tamaño final no se agranda: la interfaz avisa que la IA no actúa
+    grande = tmp_path / "grande.jpg"
+    Image.new("RGB", (2000, 1200), (120, 80, 40)).save(grande, quality=90)
+    g = api.vista_previa(str(grande), {"resolucion": "1080p", "metodo": "clasico"})
+    assert g["ok"] and g["ancho_original"] >= g["ancho"] and g["alto_original"] >= g["alto"]
     r = api.empezar("mejorar", {"rutas": [str(foto)], "salida": str(tmp_path / "out"),
                                 "opciones": {"resolucion": "1080p", "metodo": "clasico"}})
     assert api.esperar_fin(r["trabajo"])["tipo"] == "fin"
